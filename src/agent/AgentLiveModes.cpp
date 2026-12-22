@@ -136,15 +136,26 @@ long AgentController::uiMeetingText(const char* name, std::string& out, size_t m
 }
 
 const char* AgentController::uiDeleteMeeting(const char* name) {  // UI task
-    if (_storage->kind() == StorageKind::None) return "ไม่มีที่เก็บไฟล์";
-    if (!livetext::safeName(name)) return "ชื่อไฟล์ไม่ถูกต้อง";
+    if (_storage->kind() == StorageKind::None) {
+        return uilang::pick("ไม่มีที่เก็บไฟล์", "No storage", "没有存储设备", "Không có bộ nhớ lưu trữ",
+                            "Tidak ada penyimpanan");
+    }
+    if (!livetext::safeName(name)) {
+        return uilang::pick("ชื่อไฟล์ไม่ถูกต้อง", "Invalid file name", "文件名无效", "Tên tệp không hợp lệ",
+                            "Nama file tidak valid");
+    }
     portENTER_CRITICAL(&_uiLiveLock);
     const bool active = !strcmp(name, _meetFile);
     portEXIT_CRITICAL(&_uiLiveLock);
-    if (active) return "กำลังจดอยู่ หยุดจดก่อน";
+    if (active) {
+        return uilang::pick("กำลังจดอยู่ หยุดจดก่อน", "Recording active, stop first", "正在记录中，请先停止",
+                            "Đang ghi âm, hãy dừng trước", "Sedang merekam, hentikan dulu");
+    }
     char path[192];
     snprintf(path, sizeof(path), "%s/meetings/%s", _storage->agentDir(), name);
-    if (remove(path) != 0) return "ลบไม่สำเร็จ";
+    if (remove(path) != 0) {
+        return uilang::pick("ลบไม่สำเร็จ", "Delete failed", "删除失败", "Xóa thất bại", "Gagal menghapus");
+    }
     Serial.printf("[Live] meeting notes deleted on the screen: %s\n", name);
     return nullptr;
 }
@@ -153,8 +164,10 @@ const char* AgentController::uiDeleteMeeting(const char* name) {  // UI task
 
 const char* AgentController::startTranslate(const char* target, const char* from, JsonObject r) {
     const livelang::Lang* t = livelang::find(target);
-    if (!t) return "unknown language: give a code such as en, ja, zh, ko, fr, de, vi";
-    const livelang::Lang* f = livelang::find(from && *from ? from : "th");
+    if (!t) return "unknown language: give a code such as en, ja, zh, ko, fr, de, vi, id";
+    const char* defFrom = uilang::id(uilang::current());
+    const livelang::Lang* f = livelang::find(from && *from ? from : defFrom);
+    if (!f) f = livelang::find(defFrom);
     if (!f) f = livelang::find("th");
     if (!strcmp(t->code, f->code)) return "target and from are the same language";
     if (liveActive()) return "a live mode is already on";
@@ -163,23 +176,36 @@ const char* AgentController::startTranslate(const char* target, const char* from
     _livePending = LiveMode::Translate;
     _livePendingUi = false;
     _livePendingAt = millis();
-    r["mode"] = "โหมดแปลภาษา (Gemini 4 Live Translate)";  // T258/T266/T269: not "interpreter" (it said that as "ลาม")
+    const bool thAi = _cfg.language == (uint8_t)AiLanguage::Thai;
+    r["mode"] = thAi ? "โหมดแปลภาษา (Gemini 4 Live Translate)" : "Live translation mode (Gemini 4 Live Translate)";
     r["model"] = "gemini-4-live-translate";
-    r["speaks"] = t->th;
-    r["from"] = f->th;
+    r["speaks"] = thAi ? t->th : t->en;
+    r["from"] = thAi ? f->th : f->en;
     r["starts"] = "after this reply";
     char note[520];
-    snprintf(note, sizeof(note),
-             "บอกผู้ใช้สั้นๆ 1-2 ประโยค: ตั้งแต่ประโยคถัดไปจะแปลภาษา%sเป็นภาษา%s พูดจบแล้วเครื่องจะพูดคำแปลต่อ %s "
-             "ระหว่างนั้นคุณจะไม่ได้ยินอะไร",
-             f->th, t->th,
-             // T247: a board without touch swaps / stops with its BOOT key (T259: the Zhengchen camera holds it to stop)
+    if (thAi) {
+        snprintf(note, sizeof(note),
+                 "บอกผู้ใช้สั้นๆ 1-2 ประโยค: ตั้งแต่ประโยคถัดไปจะแปลภาษา%sเป็นภาษา%s พูดจบแล้วเครื่องจะพูดคำแปลต่อ %s "
+                 "ระหว่างนั้นคุณจะไม่ได้ยินอะไร",
+                 f->th, t->th,
 #if defined(BOARD_ZHENGCHEN)
-             "กดปุ่ม BOOT 1 ครั้ง = สลับทิศ (แปลกลับ) กดค้าง หรือพูดว่า \"หยุดแปล\" = กลับมาคุยกับคุณ");
+                 "กดปุ่ม BOOT 1 ครั้ง = สลับทิศ (แปลกลับ) กดค้าง หรือพูดว่า \"หยุดแปล\" = กลับมาคุยกับคุณ");
 #else
-             _noTouch ? "กดปุ่ม BOOT 1 ครั้ง = สลับทิศ (แปลกลับ) กด 2 ครั้งติดกัน หรือพูดว่า \"หยุดแปล\" = กลับมาคุยกับคุณ"
-                      : "แตะจอ = สลับทิศ (แปลกลับ) พูดว่า \"หยุดแปล\" หรือเรียกชื่อคุณ = กลับมาคุยกับคุณ");
+                 _noTouch ? "กดปุ่ม BOOT 1 ครั้ง = สลับทิศ (แปลกลับ) กด 2 ครั้งติดกัน หรือพูดว่า \"หยุดแปล\" = กลับมาคุยกับคุณ"
+                          : "แตะจอ = สลับทิศ (แปลกลับ) พูดว่า \"หยุดแปล\" หรือเรียกชื่อคุณ = กลับมาคุยกับคุณ");
 #endif
+    } else {
+        snprintf(note, sizeof(note),
+                 "Tell the user briefly (1-2 sentences) in your active language: starting from the next sentence I will "
+                 "translate between %s and %s. %s While active, you will not hear anything.",
+                 f->en, t->en,
+#if defined(BOARD_ZHENGCHEN)
+                 "Press BOOT once to swap direction; hold BOOT or say stop translating to exit.");
+#else
+                 _noTouch ? "Press BOOT once to swap direction; double-press BOOT or say stop translating to exit."
+                          : "Tap the screen to swap direction; say stop translating or your name to exit.");
+#endif
+    }
     r["note"] = note;
     return nullptr;
 }
@@ -197,8 +223,11 @@ const char* AgentController::meetingNotes(const char* action, int id, int part, 
         r["mode"] = "meeting notes (Gemini Transcribe Live)";
         r["starts"] = "after this reply";
         r["saved_to"] = stored ? "the device's storage" : "memory only until it is switched off (no SD card / flash)";
-        r["note"] = "บอกผู้ใช้สั้นๆ 1-2 ประโยค: เริ่มจดตั้งแต่ประโยคถัดไป ข้อความขึ้นบนจอ พูดว่า \"จบการประชุม\" หรือแตะจอ "
-                    "= หยุดจด แล้วให้คุณสรุปได้ ระหว่างนั้นคุณจะไม่ได้ยินอะไร";
+        r["note"] = _cfg.language == (uint8_t)AiLanguage::Thai
+                        ? "บอกผู้ใช้สั้นๆ 1-2 ประโยค: เริ่มจดตั้งแต่ประโยคถัดไป ข้อความขึ้นบนจอ พูดว่า \"จบการประชุม\" หรือแตะจอ "
+                          "= หยุดจด แล้วให้คุณสรุปได้ ระหว่างนั้นคุณจะไม่ได้ยินอะไร"
+                        : "Tell the user briefly (1-2 sentences) in your active language: meeting recording starts next, "
+                          "captions appear on screen, say end meeting or tap the screen to stop and ask for a summary.";
         return nullptr;
     }
     std::vector<String> files;
@@ -313,8 +342,11 @@ const char* AgentController::meetingNotes(const char* action, int id, int part, 
     r["id"] = id;
     r["file"] = name;
     r["text"] = text.c_str();
-    r["note"] = "สรุปให้ผู้ใช้ฟังเป็นภาษาพูด: หัวข้อที่คุย ข้อสรุป/การตัดสินใจ และสิ่งที่ต้องทำต่อ (ใคร เมื่อไร ถ้ามี) "
-                "ถ้ายาวให้เล่าเฉพาะประเด็นสำคัญ ไม่ต้องอ่านทั้งหมด";
+    r["note"] = _cfg.language == (uint8_t)AiLanguage::Thai
+                    ? "สรุปให้ผู้ใช้ฟังเป็นภาษาพูด: หัวข้อที่คุย ข้อสรุป/การตัดสินใจ และสิ่งที่ต้องทำต่อ (ใคร เมื่อไร ถ้ามี) "
+                      "ถ้ายาวให้เล่าเฉพาะประเด็นสำคัญ ไม่ต้องอ่านทั้งหมด"
+                    : "Summarize aloud naturally in your active language: main topics, decisions, and action items (who/when). "
+                      "If long, cover key points only without reading verbatim.";
     return nullptr;
 }
 
@@ -360,7 +392,7 @@ void AgentController::doUiLiveCommand() {
                 _livePending = LiveMode::Off;
                 _face->setSystemText("", 1);
             }
-            liveStop("แตะปุ่มหยุด");
+            liveStop(uilang::pick("แตะปุ่มหยุด", "Stop button", "点击停止", "Nhấn nút dừng", "Tombol berhenti"));
             break;
     }
     Serial.printf("[Live] screen: %s%s%s\n",
@@ -439,7 +471,8 @@ void AgentController::handleLiveModes(uint32_t now) {
     if (_liveMode == LiveMode::Drill) {  // T214: the lesson's pronunciation drill (AgentLessons.cpp)
         drillTick(now);
     } else if (_liveMode == LiveMode::Translate && sinceMs(now, _liveHeardAt) > kTranslateIdleMs) {
-        leaveLiveMode("ไม่ได้ยินเสียงพูด 3 นาที");
+        leaveLiveMode(uilang::pick("ไม่ได้ยินเสียงพูด 3 นาที", "No speech for 3 min", "3分钟无语音",
+                                   "3 phút không có giọng nói", "Tidak ada suara 3 menit"));
     } else if (_liveMode == LiveMode::Translate && _liveRestartAt && deadline::reached(now, _liveRestartAt)) {
         _liveRestartAt = 0;  // T257: the swaps have stopped - one new session for the direction now shown
         _liveSwapLink = _gemini.connections();  // its setupComplete comes on a link connected after this
@@ -486,9 +519,13 @@ void AgentController::handleLiveModes(uint32_t now) {
             }
         }
     } else if (_liveMode == LiveMode::Meeting) {
-        if (sinceMs(now, _liveHeardAt) > kMeetingIdleMs) leaveLiveMode("ไม่ได้ยินเสียงพูด 15 นาที");
-        else if (sinceMs(now, _liveSince) > kMeetingMaxMs) leaveLiveMode("ครบ 3 ชั่วโมง");
-        else if (_gemini.isReady() && sinceMs(now, _liveSessionAt) > kRotateMs) {
+        if (sinceMs(now, _liveHeardAt) > kMeetingIdleMs) {
+            leaveLiveMode(uilang::pick("ไม่ได้ยินเสียงพูด 15 นาที", "No speech for 15 min", "15分钟无语音",
+                                       "15 phút không có giọng nói", "Tidak ada suara 15 menit"));
+        } else if (sinceMs(now, _liveSince) > kMeetingMaxMs) {
+            leaveLiveMode(uilang::pick("ครบ 3 ชั่วโมง", "3-hour limit reached", "已满3小时", "Đã đủ 3 giờ",
+                                       "Batas 3 jam tercapai"));
+        } else if (_gemini.isReady() && sinceMs(now, _liveSessionAt) > kRotateMs) {
             // transcribe-live closes a session at 10 minutes: a new one in a pause (what is still interim is kept)
             if (sinceMs(now, _liveVoiceAt) > 1200 || sinceMs(now, _liveSessionAt) > kRotateMs + 60000) {
                 meetingFlush();  // (the new session's text starts afresh: a new paragraph)
@@ -580,13 +617,20 @@ void AgentController::enterLiveMode() {
                 _meetPath.clear();
             }
         }
-        _face->setSystemText("จดบันทึกประชุม: พูดได้เลย • พูด \"จบการประชุม\" หรือแตะจอ = หยุด", 0);
+        _face->setSystemText(
+            uilang::pick("จดบันทึกประชุม: พูดได้เลย • พูด \"จบการประชุม\" หรือแตะจอ = หยุด",
+                         "Meeting notes: speak now • Say \"end meeting\" or tap = Stop",
+                         "会议记录: 请开始说话 • 说\"结束会议\"或点击屏幕=停止",
+                         "Ghi chú họp: nói ngay • Nói \"kết thúc cuộc họp\" hoặc chạm = Dừng",
+                         "Catatan rapat: bicara • Bilang \"selesai rapat\" atau ketuk = Stop"),
+            0);
         Serial.printf("[Live] meeting notes on -> %s\n", _meetPath.empty() ? "(memory)" : _meetPath.c_str());
     } else if (m == LiveMode::Drill) {
         drillEnter();
     } else {
-        snprintf(buf, sizeof(buf), "แปล: %s → %s • %s", livelang::label(_liveFrom), livelang::label(_liveTarget),
-                 interpHowTo());
+        snprintf(buf, sizeof(buf), "%s: %s → %s • %s",
+                 uilang::pick("แปล", "Translate", "翻译", "Dịch", "Terjemah"),
+                 livelang::label(_liveFrom), livelang::label(_liveTarget), interpHowTo());
         _face->setSystemText(buf, 0);
         // T213: Han characters in the captions come from the font of the language being translated
         scriptfont::setPreferred(
@@ -612,17 +656,32 @@ void AgentController::leaveLiveMode(const char* why, bool failed) {
     _dropAudio = true;  // T223: what the mode's session still sends is not the assistant's (until its session is ready)
     _dropSince = millis();
     const uint32_t mins = (sinceMs(millis(), _liveSince) + 30000) / 60000;
+    const bool thAi = _cfg.language == (uint8_t)AiLanguage::Thai;
     PsString msg;
     if (was == LiveMode::Translate) {
-        // T258: no "ล่าม" for it to say back (every board said "ปิดโหมดลามให้แล้วค่ะ")
-        msg = failed ? "[ระบบ] เปิดโหมดแปลภาษาไม่สำเร็จ (" : "[ระบบ] ออกจากโหมดแปลภาษาแล้ว (";
-        msg += why;
-        // T251: it said "เปิดโหมดแปลให้แล้ว" the next time without calling the tool (its own earlier words, replayed)
-        msg += ") — บอกผู้ใช้สั้นๆ 1 ประโยค · ขอแปลอีก = เรียก use_tool live_translate ใหม่ทุกครั้ง (พูดว่าเปิดแล้วเฉยๆ ไม่เปิด)";
-        _face->setSystemText(failed ? "เปิดโหมดแปลภาษาไม่สำเร็จ" : "ออกจากโหมดแปลภาษาแล้ว", 4000);
+        if (thAi) {
+            msg = failed ? "[ระบบ] เปิดโหมดแปลภาษาไม่สำเร็จ (" : "[ระบบ] ออกจากโหมดแปลภาษาแล้ว (";
+            msg += why;
+            msg += ") — บอกผู้ใช้สั้นๆ 1 ประโยค · ขอแปลอีก = เรียก use_tool live_translate ใหม่ทุกครั้ง (พูดว่าเปิดแล้วเฉยๆ ไม่เปิด)";
+        } else {
+            msg = failed ? "[System] Failed to start translation mode (" : "[System] Exited translation mode (";
+            msg += why;
+            msg += ") — tell the user in 1 brief sentence. To translate again, you MUST call use_tool live_translate.";
+        }
+        _face->setSystemText(
+            failed ? uilang::pick("เปิดโหมดแปลภาษาไม่สำเร็จ", "Failed to start translation", "开启翻译失败",
+                                  "Mở dịch thất bại", "Gagal memulai terjemahan")
+                   : uilang::pick("ออกจากโหมดแปลภาษาแล้ว", "Exited translation mode", "已退出翻译模式",
+                                  "Đã thoát chế độ dịch", "Keluar dari mode terjemahan"),
+            4000);
     } else if (was == LiveMode::Drill) {
         drillLeave(msg, why, failed);  // T214: the scores for the assistant + the result card
-        _face->setSystemText(failed ? "เริ่มฝึกออกเสียงไม่สำเร็จ" : "จบการฝึกออกเสียงแล้ว", 4000);
+        _face->setSystemText(
+            failed ? uilang::pick("เริ่มฝึกออกเสียงไม่สำเร็จ", "Failed to start drill", "开启发音练习失败",
+                                  "Mở luyện phát âm thất bại", "Gagal memulai latihan")
+                   : uilang::pick("จบการฝึกออกเสียงแล้ว", "Pronunciation drill finished", "发音练习已结束",
+                                  "Đã xong luyện phát âm", "Latihan pengucapan selesai"),
+            4000);
     } else {
         meetingFlush();  // the last words, not finalised yet
         portENTER_CRITICAL(&_uiLiveLock);
@@ -632,23 +691,47 @@ void AgentController::leaveLiveMode(const char* why, bool failed) {
             remove(_meetPath.c_str());
             _meetPath.clear();
         }
-        msg = failed ? "[ระบบ] เริ่มจดบันทึกประชุมไม่สำเร็จ (" : "[ระบบ] จบการจดบันทึกประชุมแล้ว (";
-        msg += why;
-        msg += ")";
-        if (!failed && !_meetChars) {
-            msg += ": ไม่ได้ยินเสียงพูดเลย ไม่ได้เก็บไฟล์ — บอกผู้ใช้สั้นๆ 1 ประโยค";
-        } else if (!failed) {
-            char b[260];
-            snprintf(b, sizeof(b),
-                     ": ยาว %lu นาที %lu ตัวอักษร %s — บอกผู้ใช้สั้นๆ แล้วถามว่าจะให้สรุปไหม (สรุป = use_tool meeting_notes "
-                     "action read id 1)",
-                     (unsigned long)mins, (unsigned long)_meetChars,
-                     _meetPath.empty() ? "(ไม่มีที่เก็บไฟล์: อยู่ในหน่วยความจำจนปิดเครื่อง)" : "เก็บไว้ในเครื่องแล้ว");
-            msg += b;
+        if (thAi) {
+            msg = failed ? "[ระบบ] เริ่มจดบันทึกประชุมไม่สำเร็จ (" : "[ระบบ] จบการจดบันทึกประชุมแล้ว (";
+            msg += why;
+            msg += ")";
+            if (!failed && !_meetChars) {
+                msg += ": ไม่ได้ยินเสียงพูดเลย ไม่ได้เก็บไฟล์ — บอกผู้ใช้สั้นๆ 1 ประโยค";
+            } else if (!failed) {
+                char b[260];
+                snprintf(b, sizeof(b),
+                         ": ยาว %lu นาที %lu ตัวอักษร %s — บอกผู้ใช้สั้นๆ แล้วถามว่าจะให้สรุปไหม (สรุป = use_tool meeting_notes "
+                         "action read id 1)",
+                         (unsigned long)mins, (unsigned long)_meetChars,
+                         _meetPath.empty() ? "(ไม่มีที่เก็บไฟล์: อยู่ในหน่วยความจำจนปิดเครื่อง)" : "เก็บไว้ในเครื่องแล้ว");
+                msg += b;
+            } else {
+                msg += " — บอกผู้ใช้สั้นๆ 1 ประโยค";
+            }
         } else {
-            msg += " — บอกผู้ใช้สั้นๆ 1 ประโยค";
+            msg = failed ? "[System] Failed to start meeting notes (" : "[System] Meeting notes ended (";
+            msg += why;
+            msg += ")";
+            if (!failed && !_meetChars) {
+                msg += ": no speech heard, no file saved — tell the user briefly.";
+            } else if (!failed) {
+                char b[260];
+                snprintf(b, sizeof(b),
+                         ": %lu min, %lu chars %s — tell the user briefly and ask if they want a summary "
+                         "(use_tool meeting_notes action read id 1).",
+                         (unsigned long)mins, (unsigned long)_meetChars,
+                         _meetPath.empty() ? "(in memory until power off)" : "(saved on device)");
+                msg += b;
+            } else {
+                msg += " — tell the user briefly.";
+            }
         }
-        _face->setSystemText(failed ? "เริ่มจดบันทึกไม่สำเร็จ" : "จบการจดบันทึกแล้ว", 4000);
+        _face->setSystemText(
+            failed ? uilang::pick("เริ่มจดบันทึกไม่สำเร็จ", "Failed to start notes", "开始记录失败",
+                                  "Bắt đầu ghi chú thất bại", "Gagal mulai mencatat")
+                   : uilang::pick("จบการจดบันทึกแล้ว", "Meeting notes saved", "会议记录已结束",
+                                  "Đã dừng ghi chú họp", "Catatan rapat selesai"),
+            4000);
     }
     Serial.printf("[Live] %s off (%s%s)\n",
                   was == LiveMode::Translate ? "interpreter" : was == LiveMode::Drill ? "drill" : "meeting notes", why,
@@ -666,10 +749,12 @@ void AgentController::checkInterpreterClaim() {
     if (_liveLeftAt && sinceMs(millis(), _liveLeftAt) < 10000) return;  // its words about the mode that just ended
     std::string to, from;
     if (!livelang::claimsInterpreterOn(_agentTurn.c_str(), to, from)) return;
-    const char* prev = strcmp(_liveTarget, "th") ? _liveTarget : _liveFrom;  // the last one's other language
-    if (!strcmp(prev, "th")) prev = "en";
+    const char* mine = uilang::id(uilang::current());
+    const char* defOther = !strcmp(mine, "en") ? "th" : "en";
+    const char* prev = strcmp(_liveTarget, mine) ? _liveTarget : _liveFrom;  // the last one's other language
+    if (!strcmp(prev, mine) || !*prev) prev = defOther;
     if (to.empty()) to = prev;
-    if (from.empty()) from = to == "th" ? prev : "th";
+    if (from.empty()) from = to == mine ? prev : mine;
     JsonDocument doc(JsonPsramAllocator::instance());
     const char* why = startTranslate(to.c_str(), from.c_str(), doc.to<JsonObject>());
     Serial.printf("[Live] the reply said the interpreter is on, but live_translate was not called - %s (%s -> %s)\n",
@@ -760,7 +845,7 @@ void AgentController::liveOnInput(const char* text) {
     }
     keepTail(_liveHeard, kHeardKeep);
     if (livelang::stopWord(_liveHeard.c_str(), meeting) || (!meeting && livelang::stopWordAlone(text))) {
-        liveStop("ผู้ใช้สั่งหยุด");
+        liveStop(uilang::pick("ผู้ใช้สั่งหยุด", "Stopped by user", "用户停止", "Người dùng dừng", "Dihentikan pengguna"));
     }
     if (!meeting) {
         _face->pushTranscript('u', text);
@@ -779,7 +864,9 @@ void AgentController::onInterimTranscript(const char* text) {
     if (_liveMode != LiveMode::Meeting) return;
     _meetInterim = text;
     _liveHeardAt = millis();
-    if (livelang::stopWord(text, true)) liveStop("ผู้ใช้สั่งหยุด");
+    if (livelang::stopWord(text, true)) {
+        liveStop(uilang::pick("ผู้ใช้สั่งหยุด", "Stopped by user", "用户停止", "Người dùng dừng", "Dihentikan pengguna"));
+    }
     liveCaption();
 }
 
@@ -794,7 +881,9 @@ void AgentController::liveOnOutput(const char* text) {
                        (_liveSaidAt && sinceMs(now, _liveSaidAt) > 2500));
     _liveSaidAt = now;
     keepTail(_liveSaid, kHeardKeep);
-    if (livelang::stopWord(_liveSaid.c_str(), false)) liveStop("ผู้ใช้สั่งหยุด");
+    if (livelang::stopWord(_liveSaid.c_str(), false)) {
+        liveStop(uilang::pick("ผู้ใช้สั่งหยุด", "Stopped by user", "用户停止", "Người dùng dừng", "Dihentikan pengguna"));
+    }
 }
 
 void AgentController::liveStop(const char* why) {

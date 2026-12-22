@@ -58,8 +58,9 @@ void AgentController::publishStatus() {
     if (gRadio.active()) {
         char name[64], title[128];
         gRadio.info(name, sizeof(name), title, sizeof(title));
-        if (gRadio.state() != RadioPlayer::State::Playing) snprintf(st.radio, sizeof(st.radio), "%s (กำลังเชื่อมต่อ...)", name);
-        else if (title[0]) snprintf(st.radio, sizeof(st.radio), "%s - %s", name, title);
+        if (gRadio.state() != RadioPlayer::State::Playing) {
+            snprintf(st.radio, sizeof(st.radio), "%s (%s)", name, uilang::tr(uilang::S::RadioConnecting));
+        } else if (title[0]) snprintf(st.radio, sizeof(st.radio), "%s - %s", name, title);
         else snprintf(st.radio, sizeof(st.radio), "%s", name);
     }
     const webtools::ClockWeather wx = webtools::getClockWeather();
@@ -70,59 +71,93 @@ void AgentController::publishStatus() {
     st.wxCode = wx.code;
     st.wxIsDay = wx.isDay;
     snprintf(st.wxCity, sizeof(st.wxCity), "%s",
-             wx.city[0] ? wx.city : (_cfg.weatherCity[0] ? _cfg.weatherCity : "อัตโนมัติ"));
+             wx.city[0] ? wx.city : (_cfg.weatherCity[0] ? _cfg.weatherCity : uilang::tr(uilang::S::Auto)));
     _face->setStatus(st);
     publishLiveState();  // T238: the language screen
 }
 
 void AgentController::updateInfo() {
+    using uilang::S;
     String s;
-    char buf[160];
+    char buf[200];
     const uint32_t sec = monoSec();
-    snprintf(buf, sizeof(buf), "เวอร์ชัน %s • %s%s\n", FIRMWARE_VERSION, liveModelLabel(_activeModel),
-             _liveSel.usingFallback(sec) ? " (สำรอง)" : "");
+    snprintf(buf, sizeof(buf), uilang::tr(S::InfoVersionFmt), FIRMWARE_VERSION, liveModelLabel(_activeModel),
+             _liveSel.usingFallback(sec) ? uilang::tr(S::InfoFallbackTag) : "");
     s += buf;
+    s += "\n";
     if (_wifiUp) {
         snprintf(buf, sizeof(buf), "Wi-Fi %s • %d dBm • %s\n", _wifiTarget, WiFi.RSSI(),  // maybe a remembered one
                  WiFi.localIP().toString().c_str());
     } else {
-        snprintf(buf, sizeof(buf), "Wi-Fi: %s\n", _cfg.wifiSsid[0] ? "กำลังเชื่อมต่อ..." : "ยังไม่ตั้ง");
+        snprintf(buf, sizeof(buf), "Wi-Fi: %s\n",
+                 _cfg.wifiSsid[0] ? uilang::tr(S::StateConnecting) : uilang::tr(S::NotSet));
     }
     s += buf;
-    const char* session = _sleeping ? "พัก" : (_gemini.isReady() ? "พร้อม" : (_gemini.started() ? "กำลังเชื่อมต่อ" : "ปิด"));
-    snprintf(buf, sizeof(buf), "เซสชัน: %s • โทเคน/นาที %lu (ลิมิต 65k)\n", session, (unsigned long)tokensPerMinute());
+    const char* session = _sleeping          ? uilang::tr(S::InfoSessionSleep)
+                          : _gemini.isReady() ? uilang::tr(S::InfoSessionReady)
+                          : _gemini.started() ? uilang::tr(S::InfoSessionConn)
+                                              : uilang::tr(S::InfoSessionOff);
+    snprintf(buf, sizeof(buf), uilang::tr(S::InfoSessionFmt), session, (unsigned long)tokensPerMinute());
     s += buf;
+    s += "\n";
     if (_cfg.googleSearch && !_search.available(sec, nowEpoch())) {
         const uint32_t left = _search.secondsLeft(sec, nowEpoch());
         if (_search.confirmed(sec, nowEpoch())) {
-            if (left) snprintf(buf, sizeof(buf), "Google Search: โควตาหมด ปิดชั่วคราวอีก %lu นาที\n", (unsigned long)((left + 59) / 60));
-            else snprintf(buf, sizeof(buf), "Google Search: โควตาหมด (รอเวลาจากเน็ต)\n");
+            if (left) {
+                snprintf(buf, sizeof(buf),
+                         uilang::pick("Google Search: โควตาหมด ปิดชั่วคราวอีก %lu นาที\n",
+                                      "Google Search: quota full, paused %lu min\n",
+                                      "Google搜索: 额度已满，暂停%lu分钟\n",
+                                      "Google Search: hết hạn mức, tạm dừng %lu phút\n",
+                                      "Google Search: kuota penuh, jeda %lu mnt\n"),
+                         (unsigned long)((left + 59) / 60));
+            } else {
+                snprintf(buf, sizeof(buf), "%s\n",
+                         uilang::pick("Google Search: โควตาหมด (รอเวลาจากเน็ต)",
+                                      "Google Search: quota full (waiting for time)",
+                                      "Google搜索: 额度已满（等待同步时间）",
+                                      "Google Search: hết hạn mức (chờ đồng bộ giờ)",
+                                      "Google Search: kuota penuh (tunggu waktu)"));
+            }
         } else {
-            snprintf(buf, sizeof(buf), "Google Search: กำลังตรวจ (ลองต่อแบบไม่มี Search)\n");
+            snprintf(buf, sizeof(buf), "%s\n",
+                     uilang::pick("Google Search: กำลังตรวจ (ลองต่อแบบไม่มี Search)",
+                                  "Google Search: checking (connecting without Search)",
+                                  "Google搜索: 检测中（尝试无搜索连接）",
+                                  "Google Search: đang kiểm tra (kết nối không có Search)",
+                                  "Google Search: memeriksa (sambung tanpa Search)"));
         }
         s += buf;
     }
     if (_holdUntil) {
-        snprintf(buf, sizeof(buf), "หยุดเชื่อมต่อชั่วคราว (%s) อีก %lu วิ\n", fallback::failureName(_liveSel.lastFailure()),
+        snprintf(buf, sizeof(buf),
+                 uilang::pick("หยุดเชื่อมต่อชั่วคราว (%s) อีก %lu วิ\n", "Reconnect paused (%s) %lu s\n",
+                              "暂停连接 (%s) 剩余%lu秒\n", "Tạm dừng kết nối (%s) còn %lu giây\n",
+                              "Koneksi dijeda (%s) %lu dtk\n"),
+                 fallback::failureName(_liveSel.lastFailure()),
                  (unsigned long)(_holdUntil > sec ? _holdUntil - sec : 0));
         s += buf;
     }
     if (_lastClose.length()) {
-        s += "ปิดล่าสุด: ";
+        s += uilang::pick("ปิดล่าสุด: ", "Last close: ", "上次断开: ", "Đóng gần nhất: ", "Tutup terakhir: ");
         s += _lastClose;
         s += "\n";
     }
     if (_lastProbe.length()) {
-        s += "ทดสอบ key: ";
+        s += uilang::pick("ทดสอบ key: ", "Key test: ", "密钥测试: ", "Kiểm tra key: ", "Uji key: ");
         s += _lastProbe;
         s += "\n";
     }
     const ltm::Stats ms = _memory.stats();
-    snprintf(buf, sizeof(buf), "ความจำ %u • กราฟ %u • งาน %u • แจ้งเตือน %u\n", (unsigned)ms.facts,
-             (unsigned)ms.relations, (unsigned)_tasks.openCount(), (unsigned)_scheduler.items().size());
+    snprintf(buf, sizeof(buf), uilang::tr(S::InfoMemSummaryFmt), (unsigned)ms.facts, (unsigned)ms.relations,
+             (unsigned)_tasks.openCount(), (unsigned)_scheduler.items().size());
     s += buf;
+    s += "\n";
     const uint32_t epoch = nowEpoch();
-    snprintf(buf, sizeof(buf), "Flash-Lite วันนี้ %lu/%d ครั้ง • %s\n",
+    snprintf(buf, sizeof(buf),
+             uilang::pick("Flash-Lite วันนี้ %lu/%d ครั้ง • %s\n", "Flash-Lite today %lu/%d • %s\n",
+                          "今日 Flash-Lite %lu/%d 次 • %s\n", "Flash-Lite hôm nay %lu/%d lần • %s\n",
+                          "Flash-Lite hari ini %lu/%d • %s\n"),
              (unsigned long)(epoch ? _consolidateLimit.usedToday(epoch) : 0), CONSOLIDATE_MAX_PER_DAY,
              textModelId(_textSel.active(sec)));
     s += buf;
@@ -131,11 +166,14 @@ void AgentController::updateInfo() {
         _nextStorageStat = nowMs + 60000u;  // LittleFS.usedBytes() walks SPI flash metadata + triggers ipc0: cache 60 s
         _storageFreeMb = (uint32_t)((_storage->totalBytes() - _storage->usedBytes()) / (1024 * 1024));
     }
-    snprintf(buf, sizeof(buf), "RAM %u KB • PSRAM %u KB • %s ว่าง %u MB\n", ESP.getFreeHeap() / 1024,
-             ESP.getFreePsram() / 1024, _storage->kindName(), (unsigned)_storageFreeMb);
+    snprintf(buf, sizeof(buf),
+             uilang::pick("RAM %u KB • PSRAM %u KB • %s ว่าง %u MB\n", "RAM %u KB • PSRAM %u KB • %s free %u MB\n",
+                          "RAM %u KB • PSRAM %u KB • %s 剩余 %u MB\n", "RAM %u KB • PSRAM %u KB • %s trống %u MB\n",
+                          "RAM %u KB • PSRAM %u KB • %s bebas %u MB\n"),
+             ESP.getFreeHeap() / 1024, ESP.getFreePsram() / 1024, _storage->kindName(), (unsigned)_storageFreeMb);
     s += buf;
-    if (_battery >= 0) snprintf(buf, sizeof(buf), "แบตเตอรี่ %d%% • เปิดมา %lu นาที", _battery, millis() / 60000);
-    else snprintf(buf, sizeof(buf), "ไฟจาก USB • เปิดมา %lu นาที", millis() / 60000);
+    if (_battery >= 0) snprintf(buf, sizeof(buf), uilang::tr(S::InfoBatUptimeFmt), _battery, millis() / 60000);
+    else snprintf(buf, sizeof(buf), uilang::tr(S::InfoUsbUptimeFmt), millis() / 60000);
     s += buf;
     xSemaphoreTake(_infoLock, portMAX_DELAY);
     _info = s;
@@ -201,8 +239,14 @@ void AgentController::refreshAlerts() {
         copyLabel(a.what, sizeof(a.what), w.symbol);
         char budget[12] = "";  // T192: none with the Live judge
         if (w.hourlyBudget) snprintf(budget, sizeof(budget), "/%u", (unsigned)w.hourlyBudget);
-        snprintf(a.sub, sizeof(a.sub), "%s • ราคาสด • %s (%u%s/ชม.)%s", w.timeframe, w.direct ? "แจ้งตรง" : "AI",
-                 (unsigned)w.wakesThisHour, budget, w.marketOpen ? "" : " • ตลาดปิด");
+        snprintf(a.sub, sizeof(a.sub),
+                 uilang::pick("%s • ราคาสด • %s (%u%s/ชม.)%s", "%s • Live • %s (%u%s/hr)%s",
+                              "%s • 实时 • %s (%u%s/时)%s", "%s • Trực tiếp • %s (%u%s/giờ)%s",
+                              "%s • Langsung • %s (%u%s/jam)%s"),
+                 w.timeframe,
+                 w.direct ? uilang::pick("แจ้งตรง", "Direct", "直发", "Trực tiếp", "Langsung") : "AI",
+                 (unsigned)w.wakesThisHour, budget,
+                 w.marketOpen ? "" : uilang::pick(" • ตลาดปิด", " • Closed", " • 休市", " • Đóng cửa", " • Tutup"));
         a.editable = false;
         next.push_back(a);
     }
@@ -260,7 +304,11 @@ uint32_t AgentController::uiAnticViewsRev() { return webtools::anticipationViews
 bool AgentController::uiClearAnticViews() {
     const char* dir = _storage->kind() != StorageKind::None ? _storage->agentDir() : "";
     const bool ok = webtools::clearAnticipationViews(dir);
-    _face->setHint(ok ? "ล้างประวัติคาดการณ์แล้ว" : "ล้างประวัติไม่ได้", 2000);
+    _face->setHint(ok ? uilang::pick("ล้างประวัติคาดการณ์แล้ว", "History cleared", "已清除预测记录",
+                                     "Đã xóa lịch sử dự đoán", "Riwayat prediksi dihapus")
+                      : uilang::pick("ล้างประวัติไม่ได้", "Clear failed", "清除失败", "Xóa thất bại",
+                                     "Gagal menghapus"),
+                   2000);
     return ok;
 }
 
@@ -287,8 +335,14 @@ void AgentController::applyAlertEdits() {
         Serial.printf("[Alerts] %s %s #%lu from the screen -> %s\n", e.op == UiAlertEdit::Remove ? "remove" : "edit",
                       e.kind == UiAlert::AnticWatch ? "antic watch" : (e.kind == UiAlert::Price ? "price alert" : "reminder"),
                       (unsigned long)e.id, ok ? "ok" : "failed");
-        _face->setHint(ok ? (e.op == UiAlertEdit::Remove ? "ลบการแจ้งเตือนแล้ว" : "บันทึกการแจ้งเตือนแล้ว")
-                          : "แก้ไขการแจ้งเตือนไม่ได้", 2000);
+        _face->setHint(
+            ok ? (e.op == UiAlertEdit::Remove
+                      ? uilang::pick("ลบการแจ้งเตือนแล้ว", "Alert deleted", "已删除提醒", "Đã xóa nhắc nhở",
+                                     "Pengingat dihapus")
+                      : uilang::pick("บันทึกการแจ้งเตือนแล้ว", "Alert saved", "已保存提醒", "Đã lưu nhắc nhở",
+                                     "Pengingat disimpan"))
+               : uilang::pick("แก้ไขการแจ้งเตือนไม่ได้", "Edit failed", "修改失败", "Không thể sửa", "Gagal mengubah"),
+            2000);
     }
     if (any) {
         _alertsSig = 0;  // publish now, not in a second
@@ -366,7 +420,8 @@ const char* AgentController::playRadio(const char* station, JsonObject r) {
     // "เปิดวิทยุ" without a station = the last one played. Models tend to fill the argument anyway
     // ("วิทยุ", "ล่าสุด", "last"): such words mean "no station".
     static const char* const kGeneric[] = {"วิทยุ", "radio", "ล่าสุด", "สถานีล่าสุด", "สถานีเดิม", "เดิม", "last",
-                                           "previous", "default", "ค่าเริ่มต้น"};
+                                           "previous", "default", "ค่าเริ่มต้น", "电台", "广播", "默认", "上次",
+                                           "đài", "mặc định", "gần nhất", "stasiun", "terakhir"};
     String q = station ? station : "";
     q.trim();
     q.toLowerCase();
@@ -387,7 +442,9 @@ const char* AgentController::playRadio(const char* station, JsonObject r) {
     r["station"] = (const char*)s.name;
     r["number"] = i + 1;
     r["genre"] = (const char*)s.genre;
-    r["note"] = "กำลังเปิด บอกชื่อสถานีสั้นๆ แล้วเงียบ (คุณจะพักฟังวิทยุทันทีที่พูดจบ ผู้ใช้เรียกได้ด้วยเสียงหรือแตะจอ)";
+    r["note"] = _cfg.language == (uint8_t)AiLanguage::Thai
+                    ? "กำลังเปิด บอกชื่อสถานีสั้นๆ แล้วเงียบ (คุณจะพักฟังวิทยุทันทีที่พูดจบ ผู้ใช้เรียกได้ด้วยเสียงหรือแตะจอ)"
+                    : "Starting station. Say the station name briefly in your active language, then stop (you will sleep while radio plays).";
     noteActivity();
     // Sleep right after the confirmation: the radio plays at full level and the mic only listens for
     // a wake-up (echo-aware). Awake, the follow-up window streamed the DJ to the model as the user.
@@ -402,12 +459,15 @@ const char* AgentController::playMusic(const char* query, JsonObject r) {
     if (!gMusic.count() && !gMusic.scan()) return "ยังไม่มีไฟล์เพลง (.mp3) ในโฟลเดอร์ music บน SD card";
     String q = query ? query : "";
     q.trim();
-    static const char* const kAny[] = {"*", "เพลง", "music", "mp3", "ต่อ", "เล่นต่อ", "เพลงต่อ", "all", "ทั้งหมด"};
+    static const char* const kAny[] = {"*", "เพลง", "music", "mp3", "ต่อ", "เล่นต่อ", "เพลงต่อ", "all", "ทั้งหมด",
+                                       "音乐", "歌曲", "继续", "nhạc", "bài hát", "tiếp tục", "musik", "lagu", "lanjut"};
     // T124 (board logs): "เปลี่ยนเพลง" came as "*" every time = carry on = the same song again
     static const char* const kNext[] = {"next", "ถัดไป", "เพลงถัดไป", "เปลี่ยน", "เปลี่ยนเพลง", "เพลงอื่น", "อื่น",
-                                        "skip", "ข้าม", "another", "change"};
-    static const char* const kPrev[] = {"prev", "previous", "back", "ก่อนหน้า", "เพลงก่อนหน้า", "ย้อน", "เพลงที่แล้ว"};
-    static const char* const kRandom[] = {"random", "shuffle", "สุ่ม", "สุ่มเพลง"};
+                                        "skip", "ข้าม", "another", "change", "下一首", "换一首", "跳过",
+                                        "tiếp", "bài tiếp", "đổi bài", "bỏ qua", "selanjutnya", "berikutnya", "ganti"};
+    static const char* const kPrev[] = {"prev", "previous", "back", "ก่อนหน้า", "เพลงก่อนหน้า", "ย้อน", "เพลงที่แล้ว",
+                                        "上一首", "返回", "trước", "bài trước", "sebelumnya", "kembali"};
+    static const char* const kRandom[] = {"random", "shuffle", "สุ่ม", "สุ่มเพลง", "随机", "ngẫu nhiên", "acak"};
     int step = 0;
     bool random = false;
     for (const char* g : kAny) {
@@ -444,7 +504,9 @@ const char* AgentController::playMusic(const char* query, JsonObject r) {
     r["song"] = (const char*)name;
     r["number"] = cur + 1;
     r["of"] = (unsigned)gMusic.count();
-    r["note"] = "กำลังเล่นเพลงนี้จาก SD card บอกชื่อเพลงสั้นๆ แล้วเงียบ (จบเพลงแล้วเล่นเพลงถัดไปเอง)";
+    r["note"] = _cfg.language == (uint8_t)AiLanguage::Thai
+                    ? "กำลังเล่นเพลงนี้จาก SD card บอกชื่อเพลงสั้นๆ แล้วเงียบ (จบเพลงแล้วเล่นเพลงถัดไปเอง)"
+                    : "Playing this song from SD card. Say the song title briefly in your active language, then stop.";
     noteActivity();
     requestSleep();  // like a station: the song plays at full level, the mic only listens for a wake-up
     return nullptr;
@@ -456,15 +518,22 @@ void AgentController::handleRadio(uint32_t now, bool busy) {
             _radioWasOn = false;
             _audio->setRadioGain(1.0f);
             if (gRadio.state() == RadioPlayer::State::Error) {
-                char msg[128];
+                char msg[144];
                 // T125: a song from the card is not "the radio" (it said "เปิดวิทยุไม่ได้" right after naming a song)
-                snprintf(msg, sizeof(msg), gRadio.isFile() ? "เล่นเพลงจาก SD card ไม่ได้ (%s)" : "เปิดวิทยุไม่ได้ (%s)",
+                snprintf(msg, sizeof(msg),
+                         gRadio.isFile()
+                             ? uilang::pick("เล่นเพลงจาก SD card ไม่ได้ (%s)", "Cannot play SD music (%s)",
+                                            "无法播放SD卡音乐 (%s)", "Không phát được nhạc SD (%s)",
+                                            "Gagal putar musik SD (%s)")
+                             : uilang::pick("เปิดวิทยุไม่ได้ (%s)", "Cannot play radio (%s)", "无法播放电台 (%s)",
+                                            "Không mở được radio (%s)", "Gagal putar radio (%s)"),
                          gRadio.lastError());
                 _face->setHint(msg, 5000);
                 if (!_sleeping) {
-                    PsString a = "[แจ้งเตือนจากระบบ] ";
+                    const bool thAi = _cfg.language == (uint8_t)AiLanguage::Thai;
+                    PsString a = thAi ? "[แจ้งเตือนจากระบบ] " : "[System Alert] ";
                     a += msg;
-                    a += " — บอกผู้ใช้สั้นๆ";
+                    a += thAi ? " — บอกผู้ใช้สั้นๆ" : " — tell the user briefly";
                     announce(a);
                 }
             }
@@ -739,10 +808,12 @@ void AgentController::reloadDevices() {
 void AgentController::handleDevices(uint32_t now) {
     gPeriph.poll(now, [this](const char* name, bool active) {
         Serial.printf("[Devices] %s -> %s\n", name, active ? "active" : "idle");
-        PsString msg = "[แจ้งเตือนจากระบบ] อุปกรณ์ \"";
+        const bool thAi = _cfg.language == (uint8_t)AiLanguage::Thai;
+        PsString msg = thAi ? "[แจ้งเตือนจากระบบ] อุปกรณ์ \"" : "[System Alert] Device \"";
         msg += name;
-        msg += active ? "\" ทำงาน (active)" : "\" กลับเป็นปกติ (idle)";
-        msg += " — บอกผู้ใช้สั้นๆ";
+        msg += thAi ? (active ? "\" ทำงาน (active)" : "\" กลับเป็นปกติ (idle)")
+                    : (active ? "\" is active" : "\" returned to idle");
+        msg += thAi ? " — บอกผู้ใช้สั้นๆ" : " — tell the user briefly";
         announce(msg);
         noteActivity();
         if (_sleeping) wake(false);
@@ -787,9 +858,12 @@ void AgentController::handleNavigation(uint32_t now) {
     bool turn = false;
     if (!gPhone.takeSay(msg, turn, now)) return;
     Serial.printf("[Phone] Say: %s\n", msg.c_str());
-    PsString m = turn ? "[นำทางจากระบบ] " : "[แจ้งจากมือถือ] ";
+    const bool thAi = _cfg.language == (uint8_t)AiLanguage::Thai;
+    PsString m = thAi ? (turn ? "[นำทางจากระบบ] " : "[แจ้งจากมือถือ] ")
+                      : (turn ? "[System Navigation] " : "[Phone Alert] ");
     m += msg.c_str();
-    m += turn ? " — พูดบอกผู้ใช้สั้นๆ ประโยคเดียว ไม่ต้องถามต่อ" : " — บอกผู้ใช้สั้นๆ";
+    m += thAi ? (turn ? " — พูดบอกผู้ใช้สั้นๆ ประโยคเดียว ไม่ต้องถามต่อ" : " — บอกผู้ใช้สั้นๆ")
+              : (turn ? " — announce in 1 brief sentence without follow-up questions" : " — tell the user briefly");
     if (turn) {
         _navSay = m;  // replaces a turn not said yet: only the latest one matters
         _navSayAt = now;

@@ -15,6 +15,7 @@
 #include "../app/AppConfig.h"
 #include "../util/PsramAlloc.h"
 #include "../util/TextWrap.h"
+#include "../util/UiLang.h"
 
 SignalCardScreen& gSignalCard = *new (psramMalloc(sizeof(SignalCardScreen))) SignalCardScreen();
 
@@ -106,8 +107,12 @@ void SignalCardScreen::draw(LGFX_Sprite& c) {
     c.fillRect(0, 0, ui::W, ui::kTitleH, ui::PANEL);
     c.fillRect(0, 0, 5, ui::kTitleH, side);
     c.drawFastHLine(0, ui::kTitleH - 1, ui::W, ui::LINE);
-    gUi.drawFitted(c, "สัญญาณคาดการณ์", 14, ui::kTitleH / 2, ui::W - (_pinned ? 112 : 58), gUi.thai26(), ui::TEXT);
-    if (_pinned) gUi.drawFitted(c, "ค้างไว้", ui::W - 46, ui::kTitleH / 2, 56, gUi.thai20(), ui::WARN, textdatum_t::middle_right);
+    gUi.drawFitted(c, uilang::tr(uilang::S::AnticSignalTitle), 14, ui::kTitleH / 2, ui::W - (_pinned ? 112 : 58),
+                   gUi.thai26(), ui::TEXT);
+    if (_pinned) {
+        gUi.drawFitted(c, uilang::tr(uilang::S::AnticPinned), ui::W - 46, ui::kTitleH / 2, 56, gUi.thai20(), ui::WARN,
+                       textdatum_t::middle_right);
+    }
     const int xc = ui::W - 22, yc = ui::kTitleH / 2;
     c.fillCircle(xc, yc, 13, ui::PANEL_HI);
     for (int t = -1; t <= 1; t++) {
@@ -148,7 +153,7 @@ void SignalCardScreen::draw(LGFX_Sprite& c) {
     c.setFont(gUi.thai20());
     c.setTextDatum(textdatum_t::middle_left);
     c.setTextColor(ui::DIM);
-    c.drawString("ความมั่นใจ", bx, py + 12);
+    c.drawString(uilang::tr(uilang::S::AnticConfidence), bx, py + 12);
     char conf[8];
     if (d.confidence >= 0) snprintf(conf, sizeof(conf), "%d%%", (int)d.confidence);
     else snprintf(conf, sizeof(conf), "-");
@@ -165,7 +170,7 @@ void SignalCardScreen::draw(LGFX_Sprite& c) {
     c.setFont(gUi.thai20());
     c.setTextDatum(textdatum_t::middle_left);
     c.setTextColor(ui::DIM);
-    c.drawString("เข้าที่", 12, ey);
+    c.drawString(uilang::tr(uilang::S::AnticEntryAt), 12, ey);
     char rr[16] = "";
     if (d.rr > 0) snprintf(rr, sizeof(rr), "RR 1:%.2f", d.rr);
     c.setFont(&fonts::FreeSansBold9pt7b);

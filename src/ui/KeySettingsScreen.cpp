@@ -5,6 +5,7 @@
 
 #include "KeySettingsScreen.h"
 
+#include "../util/UiLang.h"
 #include "pins_config.h"
 
 KeySettingsScreen gKeySettings;
@@ -17,7 +18,7 @@ void KeySettingsScreen::next() {
 
 const char* KeySettingsScreen::actionOf(const Item& it) {
     if (!it.change) return nullptr;
-    return it.action ? it.action() : "เปลี่ยน";
+    return it.action ? it.action() : uilang::tr(uilang::S::Change);
 }
 
 void KeySettingsScreen::change() {
@@ -42,7 +43,7 @@ void KeySettingsScreen::draw(LGFX_Sprite& c) {
     c.fillScreen(ui::BG);
     const int n = (int)_items.size();
     char title[48];
-    snprintf(title, sizeof(title), "ตั้งค่า  %d/%d", n ? _index + 1 : 0, n);
+    snprintf(title, sizeof(title), uilang::tr(uilang::S::KeySetTitleFmt), n ? _index + 1 : 0, n);
     gUi.drawTitle(c, title, false);
     if (!n) return;
     const Item& it = _items[_index];
@@ -51,7 +52,8 @@ void KeySettingsScreen::draw(LGFX_Sprite& c) {
     // the item: its name (slides up into place for a moment after a press)
     const uint32_t moved = _movedAt ? _now - _movedAt : 1000;
     const int lift = moved < 160 ? (int)(12 - moved * 12 / 160) : 0;
-    gUi.drawFitted(c, it.label, cx, 72 + lift, ui::W - 24, gUi.thai26(), ui::DIM, textdatum_t::middle_center);
+    const char* lbl = it.label ? it.label() : "";
+    gUi.drawFitted(c, lbl, cx, 72 + lift, ui::W - 24, gUi.thai26(), ui::DIM, textdatum_t::middle_center);
 
     // its value in a rounded box (lit for a moment after a change)
     const char* act = actionOf(it);
@@ -86,15 +88,15 @@ void KeySettingsScreen::draw(LGFX_Sprite& c) {
 
     // how the key works
     c.fillRect(0, 188, ui::W, ui::H - 188, ui::PANEL);
-    char keys[96];
+    char keys[112];
 #if defined(BOARD_ZHENGCHEN)  // T259: three keys - VOL+ / VOL- move and change, BOOT leaves
-    if (act) snprintf(keys, sizeof(keys), "VOL+ = ถัดไป  •  VOL- = %s", act);
-    else snprintf(keys, sizeof(keys), "VOL+ = ถัดไป");
-    const char* out = "BOOT = ออก  •  สั่งด้วยเสียงก็ได้";
+    if (act) snprintf(keys, sizeof(keys), uilang::tr(uilang::S::KeyVolNext2Fmt), act);
+    else snprintf(keys, sizeof(keys), "%s", uilang::tr(uilang::S::KeyVolNext1));
+    const char* out = uilang::tr(uilang::S::KeyBootExitHint);
 #else
-    if (act) snprintf(keys, sizeof(keys), "กด 1 = ถัดไป  •  กด 2 = %s", act);
-    else snprintf(keys, sizeof(keys), "กด 1 = ถัดไป");
-    const char* out = "กดค้าง = ออก  •  สั่งด้วยเสียงก็ได้";
+    if (act) snprintf(keys, sizeof(keys), uilang::tr(uilang::S::KeyNextHint2Fmt), act);
+    else snprintf(keys, sizeof(keys), "%s", uilang::tr(uilang::S::KeyNextHint1));
+    const char* out = uilang::tr(uilang::S::KeyHoldExitHint);
 #endif
     gUi.drawFitted(c, keys, cx, 203, ui::W - 12, gUi.thai20(), ui::TEXT, textdatum_t::middle_center);
     gUi.drawFitted(c, out, cx, 227, ui::W - 12, gUi.thai20(), ui::DIM, textdatum_t::middle_center);

@@ -17,6 +17,7 @@
 
 #include "CardScreen.h"
 #include "../util/TextWrap.h"
+#include "../util/UiLang.h"
 
 namespace {
 
@@ -286,7 +287,8 @@ void CardScreen::drawLessonWord(LGFX_Sprite& c) {
 // ---- the drill: progress / the sentence / mic (listening) or the score ring
 void CardScreen::drawLessonDrill(LGFX_Sprite& c) {
     const CardData::LessonView& L = _cur.ls;
-    header(c, _cur.title, kPurple, "แตะจอ = ข้าม");
+    header(c, _cur.title, kPurple,
+           uilang::pick("แตะจอ = ข้าม", "Tap = Skip", "点击=跳过", "Chạm = Bỏ qua", "Ketuk = Lewati"));
     // progress: one segment per sentence
     if (L.steps) {
         const int gap = 4, w = (ui::W - 16 - gap * (L.steps - 1)) / L.steps;
@@ -324,29 +326,44 @@ void CardScreen::drawLessonDrill(LGFX_Sprite& c) {
         c.drawCircle(cx, cy, 24 + pulse, tint(mc, 1.0f - pulse / 14.0f));
         c.fillSmoothCircle(cx, cy, 24, mc);
         icon(c, kMic, cx, cy, 12, ui::TEXT);
-        gUi.drawFitted(c, L.retry ? "ลองอีกครั้ง" : "พูดได้เลย", tx, cy - 14, tw, gUi.thai26(), L.retry ? kYellow : ui::TEXT);
+        gUi.drawFitted(c,
+                       L.retry ? uilang::pick("ลองอีกครั้ง", "Try again", "再试一次", "Thử lại", "Coba lagi")
+                               : uilang::pick("พูดได้เลย", "Speak now", "请开始说", "Hãy nói ngay", "Silakan bicara"),
+                       tx, cy - 14, tw, gUi.thai26(), L.retry ? kYellow : ui::TEXT);
         char buf[200];
         if (L.heard[0]) {
-            snprintf(buf, sizeof(buf), "ได้ยิน: %s", L.heard);
+            snprintf(buf, sizeof(buf), "%s: %s",
+                     uilang::pick("ได้ยิน", "Heard", "听到", "Nghe được", "Terdengar"), L.heard);
             gUi.drawFitted(c, buf, tx, cy + 15, tw, gUi.thai20(), ui::TEXT);
         } else if (L.missed[0]) {
-            snprintf(buf, sizeof(buf), "ยังขาด: %s", L.missed);
+            snprintf(buf, sizeof(buf), "%s: %s",
+                     uilang::pick("ยังขาด", "Missed", "漏读", "Còn thiếu", "Kurang"), L.missed);
             gUi.drawFitted(c, buf, tx, cy + 15, tw, gUi.thai20(), kYellow);
         } else {
-            gUi.drawFitted(c, "อ่านประโยคข้างบนออกเสียง", tx, cy + 15, tw, gUi.thai20(), ui::DIM);
+            gUi.drawFitted(c,
+                           uilang::pick("อ่านประโยคข้างบนออกเสียง", "Read the sentence aloud", "朗读上面的句子",
+                                        "Đọc to câu ở trên", "Bacalah kalimat di atas"),
+                           tx, cy + 15, tw, gUi.thai20(), ui::DIM);
         }
         return;
     }
     ring(c, cx, cy, 32, L.score, false);
-    const char* word = L.score >= 90 ? "ยอดเยี่ยม" : L.score >= 70 ? "ดีมาก" : L.retry ? "ลองอีกครั้ง" : "ไปข้อต่อไป";
+    const char* word = L.score >= 90
+                           ? uilang::pick("ยอดเยี่ยม", "Excellent", "太棒了", "Xuất sắc", "Luar biasa")
+                       : L.score >= 70
+                           ? uilang::pick("ดีมาก", "Great", "很好", "Rất tốt", "Bagus sekali")
+                       : L.retry
+                           ? uilang::pick("ลองอีกครั้ง", "Try again", "再试一次", "Thử lại", "Coba lagi")
+                           : uilang::pick("ไปข้อต่อไป", "Next", "下一句", "Câu tiếp theo", "Berikutnya");
     const uint16_t wc = scoreColor(L.score);
     if (L.score >= 90) star(c, tx + 8, cy - 16, 9, kYellow);
     gUi.drawFitted(c, word, tx + (L.score >= 90 ? 22 : 0), cy - 16, tw, gUi.thai26(), wc);
     char buf[200];
-    snprintf(buf, sizeof(buf), "ได้ยิน: %s", L.heard[0] ? L.heard : "-");
+    snprintf(buf, sizeof(buf), "%s: %s", uilang::pick("ได้ยิน", "Heard", "听到", "Nghe được", "Terdengar"),
+             L.heard[0] ? L.heard : "-");
     if (L.missed[0]) {
         gUi.drawFitted(c, buf, tx, cy + 6, tw, gUi.thai20(), ui::TEXT);
-        snprintf(buf, sizeof(buf), "ยังขาด: %s", L.missed);
+        snprintf(buf, sizeof(buf), "%s: %s", uilang::pick("ยังขาด", "Missed", "漏读", "Còn thiếu", "Kurang"), L.missed);
         gUi.drawFitted(c, buf, tx, cy + 28, tw, gUi.thai20(), kYellow);
     } else {
         gUi.drawFitted(c, buf, tx, cy + 14, tw, gUi.thai20(), ui::TEXT);
@@ -367,7 +384,8 @@ void CardScreen::drawLessonStats(LGFX_Sprite& c) {
     c.setFont(&fonts::FreeSansBold18pt7b);
     if (asciiOnly(lv) && c.textWidth(lv) <= 2 * mr - 12) c.drawString(lv, mx, my + 1);
     else wrapCentered(c, lv, mx, my, 2 * mr - 12, 2, 22, gUi.thai20(), ui::TEXT);
-    gUi.drawFitted(c, "ระดับ", mx, my + mr + 14, 100, gUi.thai20(), ui::DIM, textdatum_t::middle_center);
+    gUi.drawFitted(c, uilang::pick("ระดับ", "Level", "级别", "Trình độ", "Tingkat"), mx, my + mr + 14, 100,
+                   gUi.thai20(), ui::DIM, textdatum_t::middle_center);
     // tiles
     const int x0 = 116, tw = (ui::W - 8 - x0 - 6) / 2, th = 58;
     for (int i = 0; i < _cur.rows && i < 4; i++) {
@@ -399,7 +417,13 @@ void CardScreen::drawLessonResult(LGFX_Sprite& c) {
     header(c, _cur.title, kAmber, nullptr);
     const int top = ui::kTitleH + 6;
     ring(c, 46, top + 38, 34, L.score, true);
-    const char* word = L.score < 0 ? "ไม่ได้ยินเสียง" : L.score >= 90 ? "ยอดเยี่ยม" : L.score >= 70 ? "ดีมาก" : "ฝึกต่ออีกนิด";
+    const char* word = L.score < 0
+                           ? uilang::pick("ไม่ได้ยินเสียง", "No speech heard", "未检测到语音", "Không nghe thấy",
+                                          "Tidak terdengar")
+                       : L.score >= 90 ? uilang::pick("ยอดเยี่ยม", "Excellent", "太棒了", "Xuất sắc", "Luar biasa")
+                       : L.score >= 70 ? uilang::pick("ดีมาก", "Great", "很好", "Rất tốt", "Bagus sekali")
+                                       : uilang::pick("ฝึกต่ออีกนิด", "Keep practicing", "继续加油", "Cố gắng thêm",
+                                                      "Terus berlatih");
     gUi.drawFitted(c, word, 94, top + 22, 130, gUi.thai26(), scoreColor(L.score));
     if (L.foot[0]) gUi.drawFitted(c, L.foot, 94, top + 54, ui::W - 102, gUi.thai20(), ui::DIM);
     const int stars = L.score >= 90 ? 3 : L.score >= 70 ? 2 : L.score > 0 ? 1 : 0;
@@ -419,8 +443,9 @@ void CardScreen::drawLessonResult(LGFX_Sprite& c) {
         const uint16_t col = scoreColor(pct);
         c.fillSmoothRoundRect(8, cy - 11, 60, 23, 11, tint(col, 0.40f));
         c.drawRoundRect(8, cy - 11, 60, 23, 11, col);
-        char buf[16];
-        snprintf(buf, sizeof(buf), pct < 0 ? "ข้าม" : "%d%%", pct);
+        char buf[24];
+        if (pct < 0) snprintf(buf, sizeof(buf), "%s", uilang::tr(uilang::S::AnticSkip));
+        else snprintf(buf, sizeof(buf), "%d%%", pct);
         if (pct < 0) {
             gUi.drawFitted(c, buf, 38, cy, 54, gUi.thai20(), ui::DIM, textdatum_t::middle_center);
         } else {

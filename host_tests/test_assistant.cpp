@@ -11,13 +11,16 @@
 #include "agent/Personas.h"
 #include "agent/Scheduler.h"
 #include "agent/TaskList.h"
+#include "audio/WakeWordCatalog.h"
 #include "test_framework.h"
+#include "util/EmotionCue.h"
 #include "util/GzipInflate.h"
 #include "util/LessonMath.h"
 #include "util/LiveLang.h"
 #include "util/LiveText.h"
 #include "util/ScriptFont.h"
 #include "util/TimeFmt.h"
+#include "util/UiLang.h"
 
 // 2025-10-14 16:00 Bangkok (Tuesday)
 static const uint32_t kNow = 1760432400;
@@ -3060,4 +3063,117 @@ TEST(speech_pacer_follows_playback) {
     size_t n = 0;
     while (p.take(0xFFFFFFu, out, 0)) n += out.size();
     CHECK_EQ(n, (size_t)(SpeechPacer::kSlots + 3));
+}
+
+TEST(five_language_uilang_and_catalogs) {
+    using uilang::AiLang;
+    using uilang::Lang;
+    const Lang saved = uilang::current();
+
+    // 1. All 5 UI languages: IDs, native labels, parsing, and UI <-> AI mapping
+    const char* wantIds[] = {"th", "en", "zh", "vi", "id"};
+    const uint8_t wantAi[] = {0, 1, 3, 4, 5};
+    for (uint8_t i = 0; i < (uint8_t)Lang::Count; i++) {
+        const Lang l = (Lang)i;
+        CHECK(strcmp(uilang::id(l), wantIds[i]) == 0);
+        CHECK(uilang::nativeName(l) && uilang::nativeName(l)[0]);
+        CHECK(uilang::nativeShort(l) && uilang::nativeShort(l)[0]);
+        CHECK_EQ(uilang::parseUiLang(wantIds[i]), (int)i);
+        CHECK_EQ(uilang::uiToAiLang(l), wantAi[i]);
+        CHECK_EQ((uint8_t)uilang::aiToUiLang(wantAi[i], Lang::Th), i);
+    }
+    CHECK_EQ(uilang::parseUiLang("cn"), (int)Lang::Zh);
+    CHECK_EQ(uilang::parseUiLang("vietnamese"), (int)Lang::Vi);
+    CHECK_EQ(uilang::parseUiLang("bahasa"), (int)Lang::Id);
+    CHECK_EQ(uilang::parseUiLang("unknown_xyz"), -1);
+
+    // 2. All 6 AI Live languages: IDs, BCP-47 codes, display order, parsing
+    CHECK_EQ(uilang::parseAiLang("th"), (int)AiLang::Thai);
+    CHECK_EQ(uilang::parseAiLang("en"), (int)AiLang::English);
+    CHECK_EQ(uilang::parseAiLang("auto"), (int)AiLang::Auto);
+    CHECK_EQ(uilang::parseAiLang("zh"), (int)AiLang::Chinese);
+    CHECK_EQ(uilang::parseAiLang("vi"), (int)AiLang::Vietnamese);
+    CHECK_EQ(uilang::parseAiLang("id"), (int)AiLang::Indonesian);
+    CHECK(strcmp(uilang::aiBcp47((uint8_t)AiLang::Thai), "th-TH") == 0);
+    CHECK(strcmp(uilang::aiBcp47((uint8_t)AiLang::English), "en-US") == 0);
+    CHECK(strcmp(uilang::aiBcp47((uint8_t)AiLang::Auto), "") == 0);
+    CHECK(strcmp(uilang::aiBcp47((uint8_t)AiLang::Chinese), "zh-CN") == 0);
+    CHECK(strcmp(uilang::aiBcp47((uint8_t)AiLang::Vietnamese), "vi-VN") == 0);
+    CHECK(strcmp(uilang::aiBcp47((uint8_t)AiLang::Indonesian), "id-ID") == 0);
+    CHECK_EQ((uint8_t)uilang::aiToUiLang((uint8_t)AiLang::Auto, Lang::Vi), (uint8_t)Lang::Vi);
+
+    size_t ordCount = 0;
+    const uint8_t* ord = uilang::aiDisplayOrder(ordCount);
+    CHECK_EQ(ordCount, (size_t)6);
+    std::set<uint8_t> ordSet(ord, ord + ordCount);
+    CHECK_EQ(ordSet.size(), (size_t)6);
+
+    // 3. Every shared UI dictionary entry, date/time formatter, WMO weather code, Personas, WakeWord, LiveLang in all 5 languages
+    const int wmoCodes[] = {0, 1, 2, 3, 45, 48, 51, 53, 55, 61, 63, 65, 71, 73, 75, 80, 81, 82, 95, 96, 99};
+    for (uint8_t li = 0; li < (uint8_t)Lang::Count; li++) {
+        const Lang l = (Lang)li;
+        uilang::set(l);
+        for (uint16_t k = 0; k < (uint16_t)uilang::S::Count; k++) {
+            const char* s = uilang::tr((uilang::S)k, l);
+            CHECK(s != nullptr && s[0] != '\0');
+        }
+        for (uint8_t ai = 0; ai < (uint8_t)AiLang::Count; ai++) {
+            const char* lbl = uilang::aiLabel(ai, l);
+            CHECK(lbl != nullptr && lbl[0] != '\0');
+        }
+        for (int wd = 0; wd < 7; wd++) {
+            CHECK(uilang::weekdayName(wd, false, l)[0] != '\0');
+            CHECK(uilang::weekdayName(wd, true, l)[0] != '\0');
+        }
+        for (int mo = 0; mo < 12; mo++) {
+            CHECK(uilang::monthName(mo, false, l)[0] != '\0');
+            CHECK(uilang::monthName(mo, true, l)[0] != '\0');
+        }
+        char buf[96];
+        uilang::formatDateLong(buf, sizeof(buf), 2, 14, 9, 2026, l);
+        CHECK(buf[0] != '\0');
+        uilang::formatDateShort(buf, sizeof(buf), 2, 14, 9, l);
+        CHECK(buf[0] != '\0');
+        uilang::formatDayMonthTime(buf, sizeof(buf), 14, 9, 16, 5, l);
+        CHECK(buf[0] != '\0');
+        uilang::formatClockHM(buf, sizeof(buf), 16, 5, l);
+        CHECK(buf[0] != '\0');
+        for (int c : wmoCodes) {
+            const char* wx = uilang::wxDescribe(c, l);
+            CHECK(wx != nullptr && wx[0] != '\0');
+        }
+        // Personas & wake sensitivity localized
+        for (size_t pi = 0; pi < persona::kPersonalityCount; pi++) {
+            CHECK(persona::personalityName(pi, l)[0] != '\0');
+            CHECK(persona::personalityPrompt(pi, l)[0] != '\0');
+        }
+        for (size_t pr = 0; pr < persona::kProfileCount; pr++) {
+            CHECK(persona::profileSummary(pr, l)[0] != '\0');
+        }
+        for (size_t ec = 0; ec < persona::kEyeColorCount; ec++) {
+            CHECK(persona::eyeColorName(ec, l)[0] != '\0');
+        }
+        for (uint8_t g = 0; g < (uint8_t)persona::kGenderCount; g++) {
+            CHECK(persona::genderName((persona::Gender)g, l)[0] != '\0');
+            CHECK(persona::politeGuidance((persona::Gender)g, l)[0] != '\0');
+        }
+        CHECK(wakewords::sensitivityLabel(40)[0] != '\0');
+        CHECK(wakewords::sensitivityLabel(70)[0] != '\0');
+        CHECK(livelang::label("zh")[0] != '\0');
+        CHECK(livelang::label("vi")[0] != '\0');
+        CHECK(livelang::label("id")[0] != '\0');
+    }
+
+    // 4. Emotion cues across all 5 languages
+    Emotion e = Emotion::Neutral;
+    CHECK(emotioncue::find("ฝันดีนะ", e) && e == Emotion::Sleepy);
+    CHECK(emotioncue::find("good night everyone", e) && e == Emotion::Sleepy);
+    CHECK(emotioncue::find("晚安，明天见", e) && e == Emotion::Sleepy);
+    CHECK(emotioncue::find("chúc ngủ ngon nhé", e) && e == Emotion::Sleepy);
+    CHECK(emotioncue::find("selamat tidur ya", e) && e == Emotion::Sleepy);
+    CHECK(emotioncue::find("谢谢你的帮助", e) && e == Emotion::Happy);
+    CHECK(emotioncue::find("cảm ơn bạn rất nhiều", e) && e == Emotion::Happy);
+    CHECK(emotioncue::find("terima kasih banyak", e) && e == Emotion::Happy);
+
+    uilang::set(saved);
 }

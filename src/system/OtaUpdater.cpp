@@ -20,6 +20,7 @@
 #include "../app/OtaPublicKey.h"
 #include "../util/Deadline.h"
 #include "../util/OtaVerify.h"
+#include "../util/UiLang.h"
 #include "../util/Utf8.h"
 
 OtaUpdater gOta;
@@ -116,10 +117,19 @@ struct ImageWriter {
     bool run(const std::function<int(uint8_t*, size_t)>& read, size_t len, const char* expectVersion,
              const char* expectSha, bool dryRun) {
         const esp_partition_t* part = dryRun ? nullptr : esp_ota_get_next_update_partition(nullptr);
-        if (!dryRun && !part) return fail("ไม่มีช่องสำหรับเฟิร์มแวร์ใหม่ (partition)");
-        if (!dryRun && len > part->size) return fail("ไฟล์ใหญ่กว่าช่องเฟิร์มแวร์");
+        if (!dryRun && !part) {
+            return fail(uilang::pick("ไม่มีช่องสำหรับเฟิร์มแวร์ใหม่ (partition)", "No OTA partition available",
+                                     "无可用更新分区", "Không có phân vùng OTA", "Tidak ada partisi OTA"));
+        }
+        if (!dryRun && len > part->size) {
+            return fail(uilang::pick("ไฟล์ใหญ่กว่าช่องเฟิร์มแวร์", "Image larger than OTA slot", "固件超出分区大小",
+                                     "Tệp lớn hơn phân vùng", "File lebih besar dari slot"));
+        }
         uint8_t* buf = (uint8_t*)heap_caps_malloc(kChunk, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-        if (!buf) return fail("หน่วยความจำไม่พอ");
+        if (!buf) {
+            return fail(uilang::pick("หน่วยความจำไม่พอ", "Out of memory", "内存不足", "Không đủ bộ nhớ",
+                                     "Memori tidak cukup"));
+        }
         mbedtls_sha256_context ctx;
         mbedtls_sha256_init(&ctx);
         mbedtls_sha256_starts(&ctx, 0);
@@ -137,12 +147,14 @@ struct ImageWriter {
             while (fill < need) {
                 const int n = read(buf + fill, want - fill);
                 if (n < 0) {
-                    fail("การเชื่อมต่อขาดระหว่างดาวน์โหลด");
+                    fail(uilang::pick("การเชื่อมต่อขาดระหว่างดาวน์โหลด", "Connection lost while downloading",
+                                      "下载时连接断开", "Mất kết nối khi tải", "Koneksi terputus saat mengunduh"));
                     goto out;
                 }
                 if (n == 0) {
                     if (millis() - lastData > kStallMs) {
-                        fail("ดาวน์โหลดค้าง (เน็ตช้าหรือหลุด)");
+                        fail(uilang::pick("ดาวน์โหลดค้าง (เน็ตช้าหรือหลุด)", "Download stalled", "下载超时",
+                                          "Tải bị treo", "Unduhan terhenti"));
                         goto out;
                     }
                     vTaskDelay(pdMS_TO_TICKS(5));
@@ -158,7 +170,8 @@ struct ImageWriter {
                     goto out;
                 }
                 if (esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &h) != ESP_OK) {
-                    fail("เริ่มเขียนเฟิร์มแวร์ไม่ได้ (esp_ota_begin)");
+                    fail(uilang::pick("เริ่มเขียนเฟิร์มแวร์ไม่ได้ (esp_ota_begin)", "Cannot start OTA write",
+                                      "无法开始写入固件", "Không thể bắt đầu ghi OTA", "Gagal mulai tulis OTA"));
                     goto out;
                 }
                 begun = true;
@@ -166,7 +179,8 @@ struct ImageWriter {
             mbedtls_sha256_update(&ctx, buf, fill);
             marker.feed(buf, fill);
             if (begun && esp_ota_write(h, buf, fill) != ESP_OK) {
-                fail("เขียนแฟลชไม่สำเร็จ");
+                fail(uilang::pick("เขียนแฟลชไม่สำเร็จ", "Flash write failed", "写入闪存失败", "Ghi flash thất bại",
+                                  "Gagal menulis flash"));
                 goto out;
             }
             done += fill;
@@ -180,11 +194,18 @@ struct ImageWriter {
         toHex(digest, sizeof(digest), sha);
         if (!dryRun) {
             if (!marker.found() || strcmp(marker.version(), expectVersion) != 0) {
-                fail(marker.found() ? "เวอร์ชันในไฟล์ไม่ตรงกับ release" : "ไม่ใช่เฟิร์มแวร์ของโปรเจคนี้");
+                fail(marker.found()
+                         ? uilang::pick("เวอร์ชันในไฟล์ไม่ตรงกับ release", "Version mismatch in image",
+                                        "固件版本与发布不符", "Phiên bản tệp không khớp", "Versi file tidak cocok")
+                         : uilang::pick("ไม่ใช่เฟิร์มแวร์ของโปรเจคนี้", "Not a firmware for this project",
+                                        "不是本项目的固件", "Không phải firmware dự án này",
+                                        "Bukan firmware proyek ini"));
                 goto out;
             }
             if (expectSha && strcmp(sha, expectSha) != 0) {
-                fail("sha256 ไม่ตรงกับที่ประกาศไว้ (ไฟล์เสีย)");
+                fail(uilang::pick("sha256 ไม่ตรงกับที่ประกาศไว้ (ไฟล์เสีย)", "SHA-256 mismatch (corrupted)",
+                                  "SHA256校验失败（文件损坏）", "SHA256 không khớp (tệp lỗi)",
+                                  "SHA256 tidak cocok (file rusak)"));
                 goto out;
             }
             if (verify) {
@@ -195,11 +216,13 @@ struct ImageWriter {
             }
             begun = false;
             if (esp_ota_end(h) != ESP_OK) {  // validates the whole image (segments + appended hash)
-                fail("ตรวจไฟล์เฟิร์มแวร์ไม่ผ่าน (esp_ota_end)");
+                fail(uilang::pick("ตรวจไฟล์เฟิร์มแวร์ไม่ผ่าน (esp_ota_end)", "Firmware validation failed",
+                                  "固件校验失败", "Xác thực firmware thất bại", "Validasi firmware gagal"));
                 goto out;
             }
             if (esp_ota_set_boot_partition(part) != ESP_OK) {
-                fail("สลับช่องบูตไม่ได้");
+                fail(uilang::pick("สลับช่องบูตไม่ได้", "Cannot switch boot slot", "无法切换启动分区",
+                                  "Không thể đổi phân vùng khởi động", "Gagal ganti slot boot"));
                 goto out;
             }
         }
@@ -242,7 +265,11 @@ void OtaUpdater::begin() {
                     p.remove("part");
                 }
             } else {  // the bootloader went back: the new image reset before it was confirmed
-                snprintf(_error, sizeof(_error), "อัปเดต v%s ไม่สำเร็จ กลับมาใช้ v%s แล้ว", tried.c_str(), FIRMWARE_VERSION);
+                snprintf(_error, sizeof(_error),
+                         uilang::pick("อัปเดต v%s ไม่สำเร็จ กลับมาใช้ v%s แล้ว", "Update v%s failed, rolled back to v%s",
+                                      "更新 v%s 失败，已恢复 v%s", "Cập nhật v%s lỗi, đã quay lại v%s",
+                                      "Pembaruan v%s gagal, kembali ke v%s"),
+                         tried.c_str(), FIRMWARE_VERSION);
                 _error[utf8::clampToBoundary(_error, strlen(_error), sizeof(_error) - 1)] = '\0';
                 _state = State::Error;
                 Serial.printf("[OTA] ROLLED BACK: v%s did not confirm itself -> back on v%s (%s)\n", tried.c_str(),
@@ -299,22 +326,25 @@ bool OtaUpdater::requestSelfTest() {
 
 bool OtaUpdater::rollbackNow(String& why) {
     if (busy()) {
-        why = "กำลังอัปเดตอยู่";
+        why = uilang::pick("กำลังอัปเดตอยู่", "Update in progress", "正在更新中", "Đang cập nhật", "Sedang memperbarui");
         return false;
     }
     const esp_partition_t* other = esp_ota_get_next_update_partition(nullptr);
     esp_app_desc_t desc;
     if (!other || esp_ota_get_partition_description(other, &desc) != ESP_OK) {
-        why = "อีกช่องไม่มีเฟิร์มแวร์";
+        why = uilang::pick("อีกช่องไม่มีเฟิร์มแวร์", "Other slot is empty", "另一分区无固件",
+                           "Phân vùng kia trống", "Slot lain kosong");
         return false;
     }
     esp_ota_img_states_t st;
     if (esp_ota_get_state_partition(other, &st) == ESP_OK && (st == ESP_OTA_IMG_INVALID || st == ESP_OTA_IMG_ABORTED)) {
-        why = "เฟิร์มแวร์ในอีกช่องเคยบูตไม่ผ่าน";
+        why = uilang::pick("เฟิร์มแวร์ในอีกช่องเคยบูตไม่ผ่าน", "Other slot failed to boot", "另一分区启动曾失败",
+                           "Phân vùng kia từng lỗi khởi động", "Slot lain pernah gagal boot");
         return false;
     }
     if (esp_ota_set_boot_partition(other) != ESP_OK) {
-        why = "สลับช่องบูตไม่ได้";
+        why = uilang::pick("สลับช่องบูตไม่ได้", "Cannot switch boot slot", "无法切换启动分区",
+                           "Không thể đổi phân vùng khởi động", "Gagal ganti slot boot");
         return false;
     }
     why = other->label;
@@ -435,8 +465,11 @@ void OtaUpdater::confirmIfHealthy() {
         p.remove("part");
         p.end();
     }
-    char msg[192];  // Thai text: 3 bytes a character
-    snprintf(msg, sizeof(msg), "อัปเดตเป็น v%s เรียบร้อย", FIRMWARE_VERSION);
+    char msg[192];
+    snprintf(msg, sizeof(msg),
+             uilang::pick("อัปเดตเป็น v%s เรียบร้อย", "Updated to v%s", "已更新至 v%s", "Đã cập nhật lên v%s",
+                          "Diperbarui ke v%s"),
+             FIRMWARE_VERSION);
     _state = State::Idle;
     notice(msg, 6000);
 }
@@ -509,7 +542,7 @@ void OtaUpdater::runCheck() {
     _checkedOnce = true;
     _lastCheck = millis();
     if (WiFi.status() != WL_CONNECTED) {
-        if (!silent) fail("ยังไม่ได้ต่อ Wi-Fi");
+        if (!silent) fail("%s", uilang::tr(uilang::S::WifiNotConnected));
         return;
     }
     _state = State::Checking;
@@ -523,7 +556,15 @@ void OtaUpdater::runCheck() {
         }
     }
     if (code != 200 || body.empty()) {
-        fail(code == 404 ? "ยังไม่มี release บน GitHub" : "ติดต่อ GitHub ไม่ได้ (HTTP %d)", code);
+        if (code == 404) {
+            fail("%s", uilang::pick("ยังไม่มี release บน GitHub", "No GitHub release yet", "GitHub暂无发布版本",
+                                    "Chưa có bản phát hành trên GitHub", "Belum ada rilis di GitHub"));
+        } else {
+            fail(uilang::pick("ติดต่อ GitHub ไม่ได้ (HTTP %d)", "Cannot reach GitHub (HTTP %d)",
+                              "无法连接 GitHub (HTTP %d)", "Không kết nối được GitHub (HTTP %d)",
+                              "Gagal hubungi GitHub (HTTP %d)"),
+                 code);
+        }
         return;
     }
     xSemaphoreTake(_lock, portMAX_DELAY);
@@ -539,7 +580,8 @@ void OtaUpdater::runCheck() {
         }
     }
     if (!r.tag[0]) {
-        fail("อ่านข้อมูล release ไม่ได้");
+        fail("%s", uilang::pick("อ่านข้อมูล release ไม่ได้", "Cannot read release info", "无法读取发布信息",
+                                "Không đọc được thông tin bản phát hành", "Gagal baca info rilis"));
         return;
     }
     setRelease(r);
@@ -550,21 +592,46 @@ void OtaUpdater::runCheck() {
         return;
     }
     if (!complete) {
-        fail("%s ไม่มีไฟล์สำหรับอัปเดตผ่าน Wi-Fi (-app" OTA_ASSET_VARIANT ".bin)", r.tag);
+        fail(uilang::pick("%s ไม่มีไฟล์สำหรับอัปเดตผ่าน Wi-Fi (-app" OTA_ASSET_VARIANT ".bin)",
+                          "%s has no Wi-Fi OTA file (-app" OTA_ASSET_VARIANT ".bin)",
+                          "%s 无Wi-Fi更新文件 (-app" OTA_ASSET_VARIANT ".bin)",
+                          "%s thiếu tệp OTA (-app" OTA_ASSET_VARIANT ".bin)",
+                          "%s tidak ada file OTA (-app" OTA_ASSET_VARIANT ".bin)"),
+             r.tag);
         return;
     }
     if (kSignedUpdates && !r.sigUrl[0]) {  // whoever published it does not hold the release key
-        fail("%s ไม่มีลายเซ็น (.sig) - ไม่ติดตั้ง", r.tag);
+        fail(uilang::pick("%s ไม่มีลายเซ็น (.sig) - ไม่ติดตั้ง", "%s missing signature (.sig)", "%s 缺少签名 (.sig)",
+                          "%s thiếu chữ ký (.sig)", "%s tidak ada tanda tangan (.sig)"),
+             r.tag);
         return;
     }
     _state = State::Available;
-    char msg[192];  // Thai text: 3 bytes a character
+    char msg[192];
 #if defined(BOARD_SP154)  // T255: the one-key settings window (two BOOT presses on the home face)
-    snprintf(msg, sizeof(msg), "มีเฟิร์มแวร์ใหม่ %s • กด BOOT 2 ครั้ง > อัปเดตเฟิร์มแวร์", r.tag);
+    snprintf(msg, sizeof(msg),
+             uilang::pick("มีเฟิร์มแวร์ใหม่ %s • กด BOOT 2 ครั้ง > อัปเดตเฟิร์มแวร์",
+                          "New firmware %s • 2x BOOT > Firmware update",
+                          "有新固件 %s • 连按2次BOOT > 固件更新",
+                          "Có firmware mới %s • Bấm 2 lần BOOT > Cập nhật",
+                          "Firmware baru %s • 2x BOOT > Pembaruan"),
+             r.tag);
 #elif defined(BOARD_ZHENGCHEN)  // T259: no touch - the settings window opens on a held BOOT
-    snprintf(msg, sizeof(msg), "มีเฟิร์มแวร์ใหม่ %s • กด BOOT ค้าง > อัปเดตเฟิร์มแวร์", r.tag);
+    snprintf(msg, sizeof(msg),
+             uilang::pick("มีเฟิร์มแวร์ใหม่ %s • กด BOOT ค้าง > อัปเดตเฟิร์มแวร์",
+                          "New firmware %s • Hold BOOT > Firmware update",
+                          "有新固件 %s • 长按BOOT > 固件更新",
+                          "Có firmware mới %s • Giữ BOOT > Cập nhật",
+                          "Firmware baru %s • Tahan BOOT > Pembaruan"),
+             r.tag);
 #else
-    snprintf(msg, sizeof(msg), "มีเฟิร์มแวร์ใหม่ %s • เมนูตั้งค่า > อัปเดตเฟิร์มแวร์", r.tag);
+    snprintf(msg, sizeof(msg),
+             uilang::pick("มีเฟิร์มแวร์ใหม่ %s • เมนูตั้งค่า > อัปเดตเฟิร์มแวร์",
+                          "New firmware %s • Settings > Firmware update",
+                          "有新固件 %s • 设置 > 固件更新",
+                          "Có firmware mới %s • Cài đặt > Cập nhật",
+                          "Firmware baru %s • Pengaturan > Pembaruan"),
+             r.tag);
 #endif
     Serial.printf("[OTA] Update available: %s (%lu KB)\n", r.tag, (unsigned long)(r.appSize / 1024));
     if (silent) notice(msg, 15000);
@@ -591,7 +658,9 @@ void OtaUpdater::runInstall() {
     int code = 0;
     char expect[65];
     if (!fetchText(r.shaUrl, shaText, code) || !ota::parseSha256(shaText.c_str(), shaText.size(), expect)) {
-        fail("โหลด sha256 ไม่ได้ (HTTP %d)", code);
+        fail(uilang::pick("โหลด sha256 ไม่ได้ (HTTP %d)", "Cannot load sha256 (HTTP %d)", "无法加载 sha256 (HTTP %d)",
+                          "Không tải được sha256 (HTTP %d)", "Gagal muat sha256 (HTTP %d)"),
+             code);
         return;
     }
     // the sha256 comes from the same release as the image: it catches a damaged download, not a forged
@@ -602,7 +671,9 @@ void OtaUpdater::runInstall() {
         PsString sigText;
         if (!r.sigUrl[0] || !fetchText(r.sigUrl, sigText, code) ||
             !(sigLen = ota::parseSignature(sigText.c_str(), sigText.size(), sig, sizeof(sig)))) {
-            fail("โหลดลายเซ็นไม่ได้ (HTTP %d)", code);
+            fail(uilang::pick("โหลดลายเซ็นไม่ได้ (HTTP %d)", "Cannot load signature (HTTP %d)", "无法加载签名 (HTTP %d)",
+                              "Không tải được chữ ký (HTTP %d)", "Gagal muat tanda tangan (HTTP %d)"),
+                 code);
             return;
         }
     }
@@ -615,11 +686,18 @@ void OtaUpdater::runInstall() {
     const int len = code == 200 ? http.getSize() : -1;
     if (code != 200 || len <= 0 || (r.appSize && (uint32_t)len != r.appSize)) {
         http.end();
-        fail("ดาวน์โหลดไม่ได้ (HTTP %d, %d bytes)", code, len);
+        fail(uilang::pick("ดาวน์โหลดไม่ได้ (HTTP %d, %d bytes)", "Download failed (HTTP %d, %d B)",
+                          "下载失败 (HTTP %d, %d B)", "Tải xuống thất bại (HTTP %d, %d B)",
+                          "Unduhan gagal (HTTP %d, %d B)"),
+             code, len);
         return;
     }
-    char msg[192];  // Thai text: 3 bytes a character
-    snprintf(msg, sizeof(msg), "กำลังอัปเดตเป็น v%s ... ห้ามปิดเครื่อง", ver);
+    char msg[192];
+    snprintf(msg, sizeof(msg),
+             uilang::pick("กำลังอัปเดตเป็น v%s ... ห้ามปิดเครื่อง", "Updating to v%s... Do not power off",
+                          "正在更新至 v%s... 请勿断电", "Đang cập nhật v%s... Không tắt nguồn",
+                          "Memperbarui ke v%s... Jangan matikan"),
+             ver);
     notice(msg, 0);
     Serial.printf("[OTA] Downloading %s (%d bytes)\n", r.tag, len);
     WiFiClient* stream = http.getStreamPtr();
@@ -632,7 +710,9 @@ void OtaUpdater::runInstall() {
         w.verify = [&](const uint8_t digest[32]) -> const char* {
             if (const char* e = ota::verifySignature(OTA_SIGNING_PUBKEY_PEM, digest, sig, sigLen)) {
                 Serial.printf("[OTA] Signature check failed: %s\n", e);
-                return "ลายเซ็นไม่ถูกต้อง (ไม่ใช่ release ของเจ้าของเฟิร์มแวร์) - ไม่ติดตั้ง";
+                return uilang::pick("ลายเซ็นไม่ถูกต้อง (ไม่ใช่ release ของเจ้าของเฟิร์มแวร์) - ไม่ติดตั้ง",
+                                    "Invalid signature - not installing", "签名无效 - 已取消安装",
+                                    "Chữ ký không hợp lệ - hủy cài đặt", "Tanda tangan tidak valid - batal");
             }
             Serial.println("[OTA] Signature OK (release key)");
             return nullptr;
@@ -648,7 +728,9 @@ void OtaUpdater::runInstall() {
         (size_t)len, ver, expect, false);
     http.end();
     if (!ok) {
-        fail("%s", w.error ? w.error : "อัปเดตไม่สำเร็จ");
+        fail("%s", w.error ? w.error
+                           : uilang::pick("อัปเดตไม่สำเร็จ", "Update failed", "更新失败", "Cập nhật thất bại",
+                                          "Pembaruan gagal"));
         notice(_error, 15000);
         return;
     }
@@ -661,7 +743,11 @@ void OtaUpdater::runInstall() {
         p.end();
     }
     _state = State::Ready;
-    snprintf(msg, sizeof(msg), "ติดตั้ง v%s แล้ว กำลังรีสตาร์ท...", ver);
+    snprintf(msg, sizeof(msg),
+             uilang::pick("ติดตั้ง v%s แล้ว กำลังรีสตาร์ท...", "Installed v%s, restarting...",
+                          "已安装 v%s，正在重启...", "Đã cài v%s, đang khởi động lại...",
+                          "v%s terpasang, memulai ulang..."),
+             ver);
     notice(msg, 0);
     vTaskDelay(pdMS_TO_TICKS(1500));
     if (onReboot) onReboot();  // clean Live close + memory flush, then restart

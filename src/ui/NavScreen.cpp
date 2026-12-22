@@ -9,6 +9,7 @@
 
 #include "../phone/PhoneLink.h"
 #include "../util/TextWrap.h"
+#include "../util/UiLang.h"
 
 using phone::Icon;
 
@@ -156,8 +157,10 @@ void NavScreen::draw(LGFX_Sprite& c) {
     c.setFont(gUi.thai20());
     c.setTextDatum(textdatum_t::middle_left);
     c.setTextColor(ui::TEXT);
-    c.drawString("นำทาง", 36, kHeaderH / 2);
-    const char* link = !_connected ? "มือถือไม่ได้เชื่อม" : !strcmp(_via, "wifi") ? "มือถือ • Wi-Fi" : "มือถือ • USB";
+    c.drawString(uilang::tr(uilang::S::NavTitle), 36, kHeaderH / 2);
+    const char* link = !_connected             ? uilang::tr(uilang::S::NavPhoneOff)
+                       : !strcmp(_via, "wifi") ? uilang::tr(uilang::S::NavPhoneWifi)
+                                               : uilang::tr(uilang::S::NavPhoneUsb);
     c.setTextDatum(textdatum_t::middle_right);
     c.setTextColor(_connected ? ui::OK : ui::WARN);
     c.drawString(link, ui::W - 8, kHeaderH / 2);
@@ -168,10 +171,12 @@ void NavScreen::draw(LGFX_Sprite& c) {
         c.setTextDatum(textdatum_t::middle_center);
         c.setFont(gUi.thai26());
         c.setTextColor(ui::DIM);
-        c.drawString("ยังไม่ได้นำทาง", ui::W / 2, 82);
+        c.drawString(uilang::tr(uilang::S::NavIdle), ui::W / 2, 82);
         c.setFont(gUi.thai20());
-        c.drawString("พูดว่า \"นำทางไป ...\"", ui::W / 2, 120);
-        c.drawString("หรือเริ่มใน Google Maps บนมือถือ", ui::W / 2, 146);
+        gUi.drawFitted(c, uilang::tr(uilang::S::NavSayHint), ui::W / 2, 120, ui::W - 16, gUi.thai20(), ui::DIM,
+                       textdatum_t::middle_center);
+        gUi.drawFitted(c, uilang::tr(uilang::S::NavOrMapsHint), ui::W / 2, 146, ui::W - 16, gUi.thai20(), ui::DIM,
+                       textdatum_t::middle_center);
         if (_place.length()) {
             c.setTextColor(ui::TEXT);
             gUi.drawFitted(c, _place.c_str(), ui::W / 2, 180, ui::W - 24, gUi.thai20(), ui::TEXT, textdatum_t::middle_center);
@@ -202,11 +207,19 @@ void NavScreen::draw(LGFX_Sprite& c) {
     char bottom[96] = "";
     if (nav) {
         size_t n = 0;
-        if (_nav.eta[0]) n += snprintf(bottom + n, sizeof(bottom) - n, "ถึง %s", _nav.eta);
-        if (_nav.leftKm >= 0) n += snprintf(bottom + n, sizeof(bottom) - n, "%sอีก %.1f กม.", n ? " • " : "", _nav.leftKm);
-        if (_nav.leftMin >= 0 && n < sizeof(bottom)) snprintf(bottom + n, sizeof(bottom) - n, "%s%d นาที", n ? " • " : "", _nav.leftMin);
+        if (_nav.eta[0]) n += snprintf(bottom + n, sizeof(bottom) - n, "%s %s", uilang::tr(uilang::S::NavArrivePrefix), _nav.eta);
+        if (_nav.leftKm >= 0) {
+            char km[32];
+            snprintf(km, sizeof(km), uilang::tr(uilang::S::NavLeftKmFmt), _nav.leftKm);
+            n += snprintf(bottom + n, sizeof(bottom) - n, "%s%s", n ? " • " : "", km);
+        }
+        if (_nav.leftMin >= 0 && n < sizeof(bottom)) {
+            snprintf(bottom + n, sizeof(bottom) - n, "%s%d %s", n ? " • " : "", _nav.leftMin, uilang::tr(uilang::S::Minutes));
+        }
     } else if (_gps.fresh(_now)) {
-        snprintf(bottom, sizeof(bottom), "GPS %s (%.0f ม.)", _gps.accuracy <= 15 ? "แม่นยำ" : "สัญญาณอ่อน", _gps.accuracy);
+        snprintf(bottom, sizeof(bottom), "GPS %s (%.0f m)",
+                 _gps.accuracy <= 15 ? uilang::tr(uilang::S::NavGpsGood) : uilang::tr(uilang::S::NavGpsWeak),
+                 _gps.accuracy);
     }
     const int bottomMaxW = _gps.fresh(_now) ? (ui::W - (ui::W < 280 ? 104 : 110)) : (ui::W - 20);
     gUi.drawFitted(c, bottom, 10, (kBottomY + ui::H) / 2, bottomMaxW, gUi.thai20(), ui::DIM, textdatum_t::middle_left);

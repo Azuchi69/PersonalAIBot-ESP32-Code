@@ -16,7 +16,9 @@ void AgentController::enterSleep() {
     flushAgentTurn(false);
     _sleeping = true;
     _livePending = LiveMode::Off;
-    if (liveActive()) leaveLiveMode("พักเครื่อง");  // T212 (no reconnect: asleep)
+    if (liveActive()) {
+        leaveLiveMode(uilang::pick("พักเครื่อง", "Sleep", "休眠", "Ngủ", "Tidur"));  // T212 (no reconnect: asleep)
+    }
     lessonCaptionsOn();                             // T214: listening practice does not outlive the conversation
     lessonEndQuietly();                             // T223: nor does the lesson (the next wake is a fresh session)
     _promptRefresh = false;
@@ -34,7 +36,10 @@ void AgentController::enterSleep() {
     _resumeHandle = "";
     _sleepSince = millis();
     _radioSettle.arm(_sleepSince, 2500);  // radio ramps back to full: relearn its echo before listening
-    _face->setHint("พักแล้ว แตะหรือพูดเพื่อปลุก", 2500);
+    _face->setHint(uilang::pick("พักแล้ว แตะหรือพูดเพื่อปลุก", "Sleeping • tap or speak to wake",
+                                "已休眠 • 点击或说话唤醒", "Đang ngủ • chạm hoặc nói để đánh thức",
+                                "Tidur • ketuk atau bicara untuk bangun"),
+                   2500);
     Serial.println("[Agent] Sleeping");
     if (_powerSaveAfterSleep) {
         _powerSaveAfterSleep = false;
@@ -78,7 +83,7 @@ void AgentController::wake(bool byVoice) {
     _wakeVoiced = byVoice ? AGENT_WAKE_CHUNKS : 0;  // the chunks that woke it are speech too
     if (!byVoice) _preroll.clear();
     noteActivity();
-    _face->setHint("ตื่นแล้ว", 1200);
+    _face->setHint(uilang::pick("ตื่นแล้ว", "Awake", "已唤醒", "Đã thức dậy", "Bangun"), 1200);
     Serial.printf("[Agent] Waking up (%s)\n", byVoice ? "voice" : "touch");
 }
 
@@ -90,12 +95,18 @@ void AgentController::handleSleepAndRestarts(uint32_t now) {
     if (_mutePending && !busy) {  // voice can only turn the mic OFF; the screen button turns it on
         _mutePending = false;
         if (!_muted) toggleMic();
-        _face->setHint("ปิดไมค์แล้ว แตะปุ่มไมค์บนจอเพื่อเปิด", 4000);
+        _face->setHint(uilang::pick("ปิดไมค์แล้ว แตะปุ่มไมค์บนจอเพื่อเปิด", "Mic muted • tap mic button to unmute",
+                                    "麦克风已静音 • 点击屏幕按钮开启", "Đã tắt mic • chạm nút mic để mở",
+                                    "Mik bisu • ketuk tombol mik untuk aktifkan"),
+                       4000);
     }
 
     if (_restartPending && !busy && !liveActive() && (int32_t)(now - _restartAt) >= 0) {  // (T212: after a mode)
         _restartPending = false;
-        if (_gemini.started()) startFreshSession("ใช้การตั้งค่าใหม่แล้ว");
+        if (_gemini.started()) {
+            startFreshSession(uilang::pick("ใช้การตั้งค่าใหม่แล้ว", "New settings applied", "新设置已生效",
+                                           "Đã áp dụng cài đặt mới", "Pengaturan baru diterapkan"));
+        }
     }
 
     // T223: a lesson started / stopped - a new session with the new system prompt, between turns. A resumed one keeps
@@ -159,13 +170,17 @@ void AgentController::handleScheduler(uint32_t now) {
             // T211 (P4's T160, the app's automation_manage_schedule): a job for the assistant - wake it, give it the
             // job, no ringing
             Serial.printf("[Reminder] AI task: %s -> %s\n", r.label.c_str(), r.task.c_str());
-            PsString msg = "[งานตามเวลาจากระบบ] ถึงเวลางานที่ผู้ใช้ตั้งไว้ (";
+            const bool thAi = _cfg.language == (uint8_t)AiLanguage::Thai;
+            PsString msg = thAi ? "[งานตามเวลาจากระบบ] ถึงเวลางานที่ผู้ใช้ตั้งไว้ ("
+                                : "[System Scheduled Task] It is time for the user's scheduled task (";
             msg += r.label;
             msg += "): ";
             msg += r.task;
-            msg += " — ทำเลยโดยเรียก tool ที่ต้องใช้ แล้วรายงานผลให้ผู้ใช้ฟังสั้นๆ";
+            msg += thAi ? " — ทำเลยโดยเรียก tool ที่ต้องใช้ แล้วรายงานผลให้ผู้ใช้ฟังสั้นๆ"
+                        : " — run it now using the required tools, then report the result briefly to the user";
             announce(msg);
-            PsString shown = "งานตามเวลา: ";
+            PsString shown = uilang::pick("งานตามเวลา: ", "Scheduled task: ", "定时任务: ", "Tác vụ định kỳ: ",
+                                          "Tugas terjadwal: ");
             shown += r.label;
             _face->setSystemText(shown.c_str(), 10000);
             continue;
@@ -175,20 +190,30 @@ void AgentController::handleScheduler(uint32_t now) {
         // for - announcing yesterday's appointment as "it is time" misled the user.
         const bool late = epoch - r.due > kLateReminderSec;
         Serial.printf("[Reminder] %s%s: %s\n", r.timer ? "timer" : "reminder", late ? " (missed)" : "", r.label.c_str());
-        PsString msg = "[แจ้งเตือนจากระบบ] ";
+        const bool thAi = _cfg.language == (uint8_t)AiLanguage::Thai;
+        PsString msg = thAi ? "[แจ้งเตือนจากระบบ] " : "[System Reminder] ";
         if (late) {
             const timefmt::Civil c = timefmt::toCivil(r.due, TIME_UTC_OFFSET_SEC);
-            char when[64];
-            snprintf(when, sizeof(when), "%s ที่ตั้งไว้ %02d/%02d %02d:%02d น. ผ่านไปแล้ว (ตอนนั้นเครื่องปิดอยู่): ",
-                     r.timer ? "ตัวจับเวลา" : "การแจ้งเตือน", c.day, c.month, c.hour, c.minute);
+            char when[96];
+            if (thAi) {
+                snprintf(when, sizeof(when), "%s ที่ตั้งไว้ %02d/%02d %02d:%02d น. ผ่านไปแล้ว (ตอนนั้นเครื่องปิดอยู่): ",
+                         r.timer ? "ตัวจับเวลา" : "การแจ้งเตือน", c.day, c.month, c.hour, c.minute);
+            } else {
+                snprintf(when, sizeof(when), "Missed %s scheduled for %02d/%02d %02d:%02d (device was off): ",
+                         r.timer ? "timer" : "reminder", c.day, c.month, c.hour, c.minute);
+            }
             msg += when;
         } else {
-            msg += r.timer ? "ตัวจับเวลาครบแล้ว: " : "ถึงเวลา: ";
+            msg += thAi ? (r.timer ? "ตัวจับเวลาครบแล้ว: " : "ถึงเวลา: ")
+                        : (r.timer ? "Timer finished: " : "Reminder due: ");
         }
         msg += r.label;
-        msg += late ? " — บอกผู้ใช้สั้นๆ ว่าพลาดไป" : " — บอกผู้ใช้สั้นๆ";
+        msg += thAi ? (late ? " — บอกผู้ใช้สั้นๆ ว่าพลาดไป" : " — บอกผู้ใช้สั้นๆ")
+                    : (late ? " — briefly tell the user it was missed" : " — briefly notify the user");
         announce(msg);
-        PsString shown = late ? "แจ้งเตือนที่พลาดไป: " : "แจ้งเตือน: ";
+        PsString shown = late ? uilang::pick("แจ้งเตือนที่พลาดไป: ", "Missed reminder: ", "错过的提醒: ",
+                                             "Nhắc nhở bị lỡ: ", "Pengingat terlewat: ")
+                              : uilang::pick("แจ้งเตือน: ", "Reminder: ", "提醒: ", "Nhắc nhở: ", "Pengingat: ");
         shown += r.label;
         _face->setSystemText(shown.c_str(), 15000);
         _face->setExpression(Emotion::Surprised, 4000);
@@ -292,8 +317,11 @@ void AgentController::handleConsolidation(uint32_t now) {
             Serial.printf("[Consolidate] %s: %u facts, %u relations, %u new\n", textModelId(_consolidateModel),
                           (unsigned)facts.size(), (unsigned)rels.size(), (unsigned)added);
             if (added) {
-                char buf[64];
-                snprintf(buf, sizeof(buf), "จัดระเบียบความจำแล้ว +%u", (unsigned)added);
+                char buf[80];
+                snprintf(buf, sizeof(buf),
+                         uilang::pick("จัดระเบียบความจำแล้ว +%u", "Memory updated +%u", "记忆已整理 +%u",
+                                      "Đã cập nhật bộ nhớ +%u", "Memori diperbarui +%u"),
+                         (unsigned)added);
                 _face->setHint(buf, 2000);
             }
         } else {

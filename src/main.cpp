@@ -91,6 +91,7 @@
 #include "util/JsonAlloc.h"
 #include "util/PsramAlloc.h"
 #include "util/Sha256.h"
+#include "util/UiLang.h"
 #include "util/Utf8.h"
 #include "phone/PhoneLink.h"
 
@@ -354,8 +355,8 @@ static void setAiVolumeStep(int delta) {
         d.aiVolume = (uint8_t)constrain((int)d.aiVolume + delta, 10, 100);
         v = d.aiVolume;
     });
-    char hint[32];
-    snprintf(hint, sizeof(hint), "เสียง %d%%", v);
+    char hint[48];
+    snprintf(hint, sizeof(hint), uilang::pick("เสียง %d%%", "Vol %d%%", "音量 %d%%", "Âm %d%%", "Vol %d%%"), v);
     gUi.setToast(hint, 1500);
 }
 
@@ -364,7 +365,9 @@ static void setAiVolumeStep(int delta) {
 static void watcherPowerOff() {
     gUi.popToRoot();
     gUi.setToast(nullptr, 0);
-    gFace.setSystemText("กำลังปิดเครื่อง…", 0);
+    gFace.setSystemText(uilang::pick("กำลังปิดเครื่อง…", "Powering off…", "正在关机…", "Đang tắt nguồn…",
+                                     "Mematikan…"),
+                        0);
     gUi.frame(millis());
     gRadio.stop();
     agent.requestShutdown();
@@ -406,7 +409,11 @@ static void watcherInputs() {
             case kButtonLong:
                 if (gUi.atRoot()) settingsui::openMenu();
                 break;
-            case kButtonHolding: gUi.setToast("ค้างไว้เพื่อปิดเครื่อง…", 2000); break;
+            case kButtonHolding:
+                gUi.setToast(uilang::pick("ค้างไว้เพื่อปิดเครื่อง…", "Hold to power off…", "长按关机…",
+                                          "Giữ để tắt nguồn…", "Tahan untuk matikan…"),
+                             2000);
+                break;
             case kButtonOff: watcherPowerOff(); break;
         }
     }
@@ -422,7 +429,9 @@ static void watcherInputs() {
 static void ws154PowerOff() {
     gUi.popToRoot();
     gUi.setToast(nullptr, 0);
-    gFace.setSystemText("กำลังปิดเครื่อง…", 0);
+    gFace.setSystemText(uilang::pick("กำลังปิดเครื่อง…", "Powering off…", "正在关机…", "Đang tắt nguồn…",
+                                     "Mematikan…"),
+                        0);
     gUi.frame(millis());
     gRadio.stop();
     agent.requestShutdown();
@@ -450,8 +459,8 @@ static void setAiVolumeStep(int delta) {
         d.aiVolume = (uint8_t)constrain((int)d.aiVolume + delta, 10, 100);
         v = d.aiVolume;
     });
-    char hint[32];
-    snprintf(hint, sizeof(hint), "เสียง %d%%", v);
+    char hint[48];
+    snprintf(hint, sizeof(hint), uilang::pick("เสียง %d%%", "Vol %d%%", "音量 %d%%", "Âm %d%%", "Vol %d%%"), v);
     gUi.setToast(hint, 1500);
 }
 
@@ -580,14 +589,24 @@ static void ws154Keys(uint32_t now) {
                 if (gUi.atRoot()) settingsui::openMenu();
                 break;
             case kVolUpLong:
-                gUi.setToast(agent.micMuted() ? "เปิดไมค์" : "ปิดไมค์", 1500);
+                gUi.setToast(agent.micMuted()
+                                 ? uilang::pick("เปิดไมค์", "Mic on", "麦克风已开", "Đã mở mic", "Mik aktif")
+                                 : uilang::pick("ปิดไมค์", "Mic off", "麦克风已关", "Đã tắt mic", "Mik bisu"),
+                             1500);
                 agent.uiToggleMic();
                 break;
-            case kPwrHolding: gUi.setToast("ค้างไว้เพื่อปิดเครื่อง…", 1600); break;
+            case kPwrHolding:
+                gUi.setToast(uilang::pick("ค้างไว้เพื่อปิดเครื่อง…", "Hold to power off…", "长按关机…",
+                                          "Giữ để tắt nguồn…", "Tahan untuk matikan…"),
+                             1600);
+                break;
             case kPwrLong: ws154PowerOff(); break;
             case kPwrShort:
                 if (gUi.atRoot()) {  // the user: PWR once = mic off, once more = mic on (no mic icon on the face)
-                    gUi.setToast(agent.micMuted() ? "เปิดไมค์" : "ปิดไมค์", 1500);
+                    gUi.setToast(agent.micMuted()
+                                     ? uilang::pick("เปิดไมค์", "Mic on", "麦克风已开", "Đã mở mic", "Mik aktif")
+                                     : uilang::pick("ปิดไมค์", "Mic off", "麦克风已关", "Đã tắt mic", "Mik bisu"),
+                                 1500);
                     agent.uiToggleMic();
                 } else {
                     gUi.pop();
@@ -764,7 +783,9 @@ static bool gSpTouch = false;  // the CST816D answered after its reset (setup)
 static void sp154PowerOff() {
     gUi.popToRoot();
     gUi.setToast(nullptr, 0);
-    gFace.setSystemText("กำลังปิดเครื่อง…", 0);
+    gFace.setSystemText(uilang::pick("กำลังปิดเครื่อง…", "Powering off…", "正在关机…", "Đang tắt nguồn…",
+                                     "Mematikan…"),
+                        0);
     gUi.frame(millis());
     gRadio.stop();
     agent.requestShutdown();
@@ -908,7 +929,12 @@ static void sp154Keys() {
                         } else if (interp) {  // the interpreter: stop
                             spLiveCommand(UiLiveCmd::Stop);
                             gLangUi.autoOpened = false;  // the window stays: one more press = home
-                            gUi.setToast("หยุดแปลแล้ว • สั่งผู้ช่วยได้เลย", 2500);
+                            gUi.setToast(uilang::pick("หยุดแปลแล้ว • สั่งผู้ช่วยได้เลย",
+                                                      "Translation stopped • Ready",
+                                                      "已停止翻译 • 可对话",
+                                                      "Đã dừng dịch • Sẵn sàng",
+                                                      "Terjemahan berhenti • Siap"),
+                                         2500);
                             Serial.println("[Keys] interpreter: two presses - stop");
                         } else {  // T250: the home face - the settings window
                             gUi.push(&gKeySettings);
@@ -938,11 +964,18 @@ static void sp154Keys() {
                 } else if (gSpTouch) {
                     if (gUi.atRoot()) settingsui::openMenu();
                 } else {
-                    gUi.setToast(agent.micMuted() ? "เปิดไมค์" : "ปิดไมค์", 1500);
+                    gUi.setToast(agent.micMuted()
+                                     ? uilang::pick("เปิดไมค์", "Mic on", "麦克风已开", "Đã mở mic", "Mik aktif")
+                                     : uilang::pick("ปิดไมค์", "Mic off", "麦克风已关", "Đã tắt mic", "Mik bisu"),
+                                 1500);
                     agent.uiToggleMic();
                 }
                 break;
-            case kSpHolding: gUi.setToast("ค้างไว้เพื่อปิดเครื่อง…", 2200); break;
+            case kSpHolding:
+                gUi.setToast(uilang::pick("ค้างไว้เพื่อปิดเครื่อง…", "Hold to power off…", "长按关机…",
+                                          "Giữ để tắt nguồn…", "Tahan untuk matikan…"),
+                             2200);
+                break;
             case kSpOff: sp154PowerOff(); break;
         }
     }
@@ -954,7 +987,7 @@ static void sp154Keys() {
             gKeySettings.next();
         } else if (interp) {
             spLiveCommand(UiLiveCmd::Swap);
-            gUi.setToast("สลับภาษา", 1200);
+            gUi.setToast(uilang::tr(uilang::S::InterpSwap), 1200);
             Serial.println("[Keys] interpreter: one press - swap");
         } else if (wasHome && gUi.atRoot()) {
             agent.uiTap();  // T250: as before (talk / stop / wake), 0.4 s later
@@ -989,7 +1022,10 @@ static void zcKeys(uint32_t now) {
         } else if (b && !held[k] && now - at[k] > 1500) {
             held[k] = true;
             if (k == 1 && gUi.top() != &gKeySettings) {
-                gUi.setToast(agent.micMuted() ? "เปิดไมค์" : "ปิดไมค์", 1500);
+                gUi.setToast(agent.micMuted()
+                                 ? uilang::pick("เปิดไมค์", "Mic on", "麦克风已开", "Đã mở mic", "Mik aktif")
+                                 : uilang::pick("ปิดไมค์", "Mic off", "麦克风已关", "Đã tắt mic", "Mik bisu"),
+                             1500);
                 agent.uiToggleMic();
                 Serial.println("[Keys] VOL- held: mic on / off");
             }
@@ -1006,7 +1042,8 @@ static void zcKeys(uint32_t now) {
             const int next = constrain(cur + (k == 0 ? 10 : -10), music ? 0 : 10, 100);
             handleSet(music ? "volume" : "aivolume", String(next));
             char t[64];
-            snprintf(t, sizeof(t), "%s %d%%", music ? "เสียงเพลง / วิทยุ" : "เสียงผู้ช่วย", next);
+            snprintf(t, sizeof(t), "%s %d%%",
+                     music ? uilang::tr(uilang::S::RadioVolumeTitle) : uilang::tr(uilang::S::AiVolumeTitle), next);
             gUi.setToast(t, 1500);
             Serial.printf("[Keys] %s: %s %d%%\n", k == 0 ? "VOL+" : "VOL-", music ? "volume" : "aivolume", next);
         }
@@ -1099,7 +1136,7 @@ static void uiTask(void*) {
             // T259: no touch - the key window (VOL+ = next, VOL- = change, BOOT = out) instead of the touch menu
             if (zInterp) {
                 zLive(UiLiveCmd::Stop);
-                gUi.setToast("หยุดแปล", 1200);
+                gUi.setToast(uilang::tr(uilang::S::InterpStop), 1200);
                 Serial.println("[Keys] interpreter: BOOT held - stop");
             } else if (gUi.atRoot() && gKeySettings.count()) {
                 gUi.push(&gKeySettings);
@@ -1113,7 +1150,7 @@ static void uiTask(void*) {
 #if defined(BOARD_ZHENGCHEN)
                 if (zInterp) {
                     zLive(UiLiveCmd::Swap);
-                    gUi.setToast("สลับภาษา", 1200);
+                    gUi.setToast(uilang::tr(uilang::S::InterpSwap), 1200);
                     Serial.println("[Keys] interpreter: BOOT - swap");
                 } else if (gUi.top() == &gLangUi && zls.mode != UiLiveState::Meeting) {
                     // the interpreter stopped (or not started yet) with its window open: home, the mode closed
@@ -1384,7 +1421,8 @@ static void printConfig() {
     d["eye"] = persona::kEyeColors[s.eyeColor % persona::kEyeColorCount].id;
     d["model"] = s.model;
     d["thinking"] = s.thinking;
-    d["language"] = s.language;  // AiLanguage (T116)
+    d["language"] = s.language;      // AiLanguage (0=th, 1=en, 2=auto, 3=zh, 4=vi, 5=id)
+    d["uiLanguage"] = s.uiLanguage;  // UI language (0=th, 1=en, 2=zh, 3=vi, 4=id)
     d["textmodel"] = s.textModel;
     d["volume"] = s.volume;      // the radio
     d["aivolume"] = s.aiVolume;  // the voice (locked)
@@ -1433,7 +1471,7 @@ static void printOptions() {
         o["gender"] = persona::genderId(p.gender);
         o["personality"] = p.personality;
         o["eye"] = persona::kEyeColors[p.eyeColor % persona::kEyeColorCount].id;
-        o["summary"] = p.summaryTh;
+        o["summary"] = persona::profileSummary(i);
     }
     JsonArray voices = d["voices"].to<JsonArray>();
     for (size_t i = 0; i < persona::kVoiceCount; i++) {
@@ -1441,14 +1479,14 @@ static void printOptions() {
         JsonObject o = voices.add<JsonObject>();
         o["name"] = v.name;
         o["gender"] = persona::genderId(v.gender);
-        o["style"] = v.styleTh;
+        o["style"] = persona::voiceStyle(v);
         o["styleEn"] = v.styleEn;
     }
     JsonArray pers = d["personalities"].to<JsonArray>();
     for (size_t i = 0; i < persona::kPersonalityCount; i++) {
         JsonObject o = pers.add<JsonObject>();
         o["id"] = persona::kPersonalities[i].id;
-        o["name"] = persona::kPersonalities[i].nameTh;
+        o["name"] = persona::personalityName(i);
     }
     JsonArray eyes = d["eyes"].to<JsonArray>();
     for (size_t i = 0; i < persona::kEyeColorCount; i++) {
@@ -1457,14 +1495,14 @@ static void printOptions() {
         snprintf(rgb, sizeof(rgb), "#%02X%02X%02X", e.r, e.g, e.b);
         JsonObject o = eyes.add<JsonObject>();
         o["id"] = e.id;
-        o["name"] = e.nameTh;
+        o["name"] = persona::eyeColorName(i);
         o["rgb"] = rgb;
     }
     JsonArray genders = d["genders"].to<JsonArray>();
     for (uint8_t g = 0; g < persona::kGenderCount; g++) {
         JsonObject o = genders.add<JsonObject>();
         o["id"] = persona::genderId((persona::Gender)g);
-        o["name"] = persona::genderNameTh((persona::Gender)g);
+        o["name"] = persona::genderName((persona::Gender)g);
     }
     JsonArray live = d["liveModels"].to<JsonArray>();
     for (uint8_t m = 0; m < (uint8_t)LiveModel::Count; m++) {
@@ -1477,7 +1515,17 @@ static void printOptions() {
     JsonArray thinking = d["thinking"].to<JsonArray>();
     for (uint8_t t = 0; t < 3; t++) thinking.add(thinkingLevelId(t));
     JsonArray langs = d["languages"].to<JsonArray>();
-    for (uint8_t i = 0; i < (uint8_t)AiLanguage::Count; i++) langs.add(aiLanguageLabel(i));
+    JsonArray langIds = d["languageIds"].to<JsonArray>();
+    for (uint8_t i = 0; i < (uint8_t)AiLanguage::Count; i++) {
+        langs.add(aiLanguageLabel(i));
+        langIds.add(aiLanguageId(i));
+    }
+    JsonArray uiLangs = d["uiLanguages"].to<JsonArray>();
+    JsonArray uiLangIds = d["uiLanguageIds"].to<JsonArray>();
+    for (uint8_t i = 0; i < (uint8_t)uilang::Lang::Count; i++) {
+        uiLangs.add(uiLanguageLabel(i));
+        uiLangIds.add(uiLanguageId(i));
+    }
     // T145: the wake words this board has (its model partition: an OTA-updated board keeps its old pack)
     JsonArray words = d["wakeWords"].to<JsonArray>();
     for (size_t i = 0; i < wakewords::count(); i++) {
@@ -1860,7 +1908,8 @@ static int indexOrFind(const String& v, int (*find)(const char*)) {
 // set <field> <value> — returns false for an unknown field / invalid value
 static bool handleSet(const String& field, const String& value) {
     static const char* const kFields[] = {"ssid", "pass", "key", "agent", "user", "voice", "profile",
-                                          "personality", "gender", "eye", "model", "thinking", "language", "textmodel",
+                                          "personality", "gender", "eye", "model", "thinking", "language", "uilanguage",
+                                          "uilang", "textmodel",
                                           "volume", "aivolume", "brightness", "sleep", "clock", "dimlevel", "clocktheme",
                                           "clockcolor", "batmode", "city", "rotation", "invert", "consolidate",
                                           "search", "micgain", "touch", "finance", "water", "wake", "wakeword", "wakethreshold",
@@ -1870,6 +1919,10 @@ static bool handleSet(const String& field, const String& value) {
     if (!known) return false;
     if (field == "voice" && !persona::findVoice(value.c_str())) return false;
     if (field == "profile" && !persona::findProfile(value.c_str())) return false;
+    const int uiLangVal = (field == "uilanguage" || field == "uilang") ? uilang::parseUiLang(value.c_str()) : 0;
+    if ((field == "uilanguage" || field == "uilang") && uiLangVal < 0) return false;
+    const int aiLangVal = field == "language" ? uilang::parseAiLang(value.c_str()) : 0;
+    if (field == "language" && aiLangVal < 0) return false;
     // T145: a catalog word whose model is in this board's partition (key "alexa", label or index)
     const int wakeIdx = field == "wakeword" ? wakewords::find(value.c_str()) : -1;
     if (field == "wakeword" && (wakeIdx < 0 || !agent.wakeWord().has(wakewords::at(wakeIdx)->model))) return false;
@@ -1906,12 +1959,8 @@ static bool handleSet(const String& field, const String& value) {
         } else if (field == "eye") d.eyeColor = (uint8_t)eye;
         else if (field == "model") d.model = (uint8_t)constrain(value.toInt(), 0, (int)LiveModel::Count - 1);
         else if (field == "thinking") d.thinking = (uint8_t)constrain(value.toInt(), 0, 2);
-        else if (field == "language") {  // 0/1/2 or th/en/auto
-            for (uint8_t i = 0; i < (uint8_t)AiLanguage::Count; i++) {
-                if (value == aiLanguageId(i)) d.language = i;
-            }
-            if (isDigit(value[0])) d.language = (uint8_t)constrain(value.toInt(), 0, (int)AiLanguage::Count - 1);
-        }
+        else if (field == "language") d.language = (uint8_t)aiLangVal;
+        else if (field == "uilanguage" || field == "uilang") Settings::setUiLanguage(d, (uint8_t)uiLangVal);
         else if (field == "textmodel") d.textModel = (uint8_t)constrain(value.toInt(), 0, 1);
         else if (field == "volume") d.volume = (uint8_t)constrain(value.toInt(), 0, 100);
         else if (field == "aivolume") d.aiVolume = (uint8_t)constrain(value.toInt(), 10, 100);
@@ -2800,6 +2849,7 @@ static void settingsForAssistant(JsonObject out) {
     v["model"] = s.model;
     v["thinking"] = s.thinking;
     v["language"] = aiLanguageId(s.language);
+    v["uilanguage"] = uiLanguageId(s.uiLanguage);
     v["textmodel"] = s.textModel;
     v["volume"] = s.volume;
     v["aivolume"] = s.aiVolume;
@@ -2840,7 +2890,8 @@ static void settingsForAssistant(JsonObject out) {
     t["gender"] = "female / male / neutral";
     t["model"] = list(liveModelLabel, (uint8_t)LiveModel::Count);
     t["thinking"] = "0 low, 1 medium, 2 high";
-    t["language"] = "th / en / auto (the language you answer in)";
+    t["language"] = "th / en / zh / vi / id / auto (the language you answer in)";
+    t["uilanguage"] = "th / en / zh / vi / id (screen UI language; also syncs AI language)";
     t["textmodel"] = String("0 ") + textModelId(0) + ", 1 " + textModelId(1);
     t["volume"] = "radio / music 0-100";
     t["aivolume"] = "your voice 10-100";
@@ -2901,7 +2952,12 @@ static const char* settingProblem(const char* field, const char* value) {
         }
         return false;
     };
-    if (!strcmp(field, "language") && !oneOf({"th", "en", "auto", "0", "1", "2"})) return "language takes th, en or auto";
+    if (!strcmp(field, "language") && uilang::parseAiLang(value) < 0) {
+        return "language takes th, en, zh, vi, id or auto";
+    }
+    if ((!strcmp(field, "uilanguage") || !strcmp(field, "uilang")) && uilang::parseUiLang(value) < 0) {
+        return "uilanguage takes th, en, zh, vi or id";
+    }
     if (!strcmp(field, "wake") && !oneOf({"word", "level", "both", "0", "1", "2"})) return "wake takes word, level or both";
     if (!strcmp(field, "facetheme") && !oneOf({"wave", "eyes", "0", "1"})) return "facetheme takes wave or eyes";
     return nullptr;
@@ -2970,27 +3026,36 @@ static void setupAssistantHooks() {
  *  T259: also the Zhengchen camera's (no touch: hold BOOT on the home face, VOL+ = next, VOL- = change) */
 static void setupKeySettings() {
     using Item = KeySettingsScreen::Item;
+    using uilang::S;
+    auto lbl = [](S id) { return [id]() -> const char* { return uilang::tr(id); }; };
     auto pct = [](int v) -> String { return String(v) + "%"; };
     auto step10 = [](const char* field, int v, int lo) {  // +10, past 100 back to the lowest
         handleSet(field, String(v >= 100 ? lo : (v / 10 + 1) * 10));
     };
     std::vector<Item> items;
-    items.push_back({"เสียงวิทยุ / เพลง", [pct]() -> String { return pct(gSettings.get().volume); },
+    items.push_back({lbl(S::RadioVolumeTitle), [pct]() -> String { return pct(gSettings.get().volume); },
                      [step10]() { step10("volume", gSettings.get().volume, 0); }, nullptr});
-    items.push_back({"เสียงผู้ช่วย", [pct]() -> String { return pct(gSettings.get().aiVolume); },
+    items.push_back({lbl(S::AiVolumeTitle), [pct]() -> String { return pct(gSettings.get().aiVolume); },
                      [step10]() { step10("aivolume", gSettings.get().aiVolume, 10); }, nullptr});
-    items.push_back({"ความสว่างจอ", [pct]() -> String { return pct(gSettings.get().brightness); },
+    items.push_back({lbl(S::BrightnessTitle), [pct]() -> String { return pct(gSettings.get().brightness); },
                      [step10]() { step10("brightness", gSettings.get().brightness, 10); }, nullptr});
-    items.push_back({"ไมค์", []() -> String { return String(agent.micMuted() ? "ปิดอยู่" : "เปิดอยู่"); },
+    items.push_back({[]() -> const char* { return uilang::pick("ไมค์", "Mic", "麦克风", "Mic", "Mik"); },
+                     []() -> String { return String(agent.micMuted() ? uilang::tr(S::Off) : uilang::tr(S::On)); },
                      []() { agent.uiToggleMic(); }, nullptr});
-    items.push_back({"ความไวไมค์", []() -> String { return String(gSettings.get().micGain) + " / 7"; },
+    items.push_back({lbl(S::MicGainTitle), []() -> String { return String(gSettings.get().micGain) + " / 7"; },
                      []() { handleSet("micgain", String((gSettings.get().micGain + 1) % 8)); },
-                     []() -> String { return String("ค่าเริ่มต้น 5 • มากไป = ได้ยินเสียงรบกวน"); }});
+                     []() -> String {
+                         return String(uilang::pick("ค่าเริ่มต้น 5 • มากไป = ได้ยินเสียงรบกวน",
+                                                    "Default 5 • Too high picks up noise",
+                                                    "默认 5 • 过高会收录杂音",
+                                                    "Mặc định 5 • Quá cao dễ thu ồn",
+                                                    "Default 5 • Terlalu tinggi jadi bising"));
+                     }});
 #if defined(LCD_SQUARE_PANEL)  // T259: the 320x240 face is always the eyes
-    items.push_back({"หน้าหลัก", []() -> String { return String(faceThemeLabel(gSettings.get().faceTheme)); },
+    items.push_back({lbl(S::HomeFaceTitle), []() -> String { return String(faceThemeLabel(gSettings.get().faceTheme)); },
                      []() { handleSet("facetheme", String((gSettings.get().faceTheme + 1) % kFaceThemeCount)); }, nullptr});
 #endif
-    items.push_back({"คำปลุก",
+    items.push_back({lbl(S::WakeWordTitle),
                      []() -> String {
                          const wakewords::Word* w = wakewords::at(gSettings.get().wakeWord);
                          return String(w ? w->label : "-");
@@ -3007,13 +3072,13 @@ static void setupKeySettings() {
                          }
                      },
                      nullptr});
-    items.push_back({"ผู้ช่วย (ชุดตั้งค่า)",
+    items.push_back({lbl(S::ProfileTitle),
                      []() -> String {
                          const SettingsData s = gSettings.get();
                          for (size_t i = 0; i < persona::kProfileCount; i++) {
                              if (!strcmp(s.profile, persona::kProfiles[i].id)) return String(persona::kProfiles[i].agentName);
                          }
-                         return String(s.agentName) + " (กำหนดเอง)";
+                         return String(s.agentName) + " (" + uilang::tr(S::Custom) + ")";
                      },
                      []() {
                          const SettingsData s = gSettings.get();
@@ -3023,17 +3088,34 @@ static void setupKeySettings() {
                          }
                          handleSet("profile", String(persona::kProfiles[(cur + 1) % persona::kProfileCount].id));
                      },
-                     []() -> String { return String("เปลี่ยนชื่อ เสียง และนิสัยทั้งชุด"); }});
-    items.push_back({"โมเดล AI", []() -> String { return String(liveModelLabel(gSettings.get().model)); },
+                     []() -> String { return String(uilang::tr(S::CatPersonaAbout)); }});
+    items.push_back({lbl(S::AiModelTitle), []() -> String { return String(liveModelLabel(gSettings.get().model)); },
                      []() { handleSet("model", String((gSettings.get().model + 1) % (int)LiveModel::Count)); },
                      nullptr});
-    items.push_back({"ภาษาที่ผู้ช่วยพูด", []() -> String { return String(aiLanguageLabel(gSettings.get().language)); },
-                     []() { handleSet("language", String((gSettings.get().language + 1) % (int)AiLanguage::Count)); },
+    items.push_back({lbl(S::UiLanguageTitle), []() -> String { return String(uiLanguageLabel(gSettings.get().uiLanguage)); },
+                     []() {
+                         handleSet("uilanguage", String((gSettings.get().uiLanguage + 1) % (uint8_t)uilang::Lang::Count));
+                     },
+                     []() -> String { return String(uilang::tr(S::UiLanguageHint)); }});
+    items.push_back({lbl(S::AiLanguageTitle), []() -> String { return String(aiLanguageLabel(gSettings.get().language)); },
+                     []() {
+                         size_t n = 0;
+                         const uint8_t* ord = uilang::aiDisplayOrder(n);
+                         const uint8_t cur = gSettings.get().language;
+                         uint8_t next = ord[0];
+                         for (size_t i = 0; i < n; i++) {
+                             if (ord[i] == cur) next = ord[(i + 1) % n];
+                         }
+                         handleSet("language", String(next));
+                     },
                      nullptr});
-    items.push_back({"พักหน้าจอหลัง",
+    items.push_back({lbl(S::ClockModeTitleShort),
                      []() -> String {
                          const int m = gSettings.get().clockMinutes;
-                         return m ? String(m) + " นาที" : String("ไม่พักหน้าจอ");
+                         if (!m) return String(uilang::tr(S::ClockModeOff));
+                         char b[32];
+                         snprintf(b, sizeof(b), "%d %s", m, uilang::tr(S::Minutes));
+                         return String(b);
                      },
                      []() {
                          static const int k[] = {1, 2, 3, 5, 10, 15, 30, 0};
@@ -3045,26 +3127,35 @@ static void setupKeySettings() {
                          handleSet("clock", String(next));
                      },
                      nullptr});
-    items.push_back({"ธีมนาฬิกาพักจอ", []() -> String { return String(clockThemeLabel(gSettings.get().clockTheme)); },
+    items.push_back({lbl(S::ClockThemeTitle), []() -> String { return String(clockThemeLabel(gSettings.get().clockTheme)); },
                      []() { handleSet("clocktheme", String((gSettings.get().clockTheme + 1) % kClockThemeCount)); },
                      nullptr});
-    items.push_back({"หมุนจอ", []() -> String { return String(gSettings.get().rotation == 3 ? "กลับหัว 180°" : "ปกติ"); },
+    items.push_back({lbl(S::Rotate180Title),
+                     []() -> String {
+                         return String(gSettings.get().rotation == 3 ? "180°" : uilang::tr(S::Normal));
+                     },
                      []() { handleSet("rotation", gSettings.get().rotation == 3 ? "1" : "3"); }, nullptr});
-    // T255: firmware update from GitHub (the touch menu's อัปเดตเฟิร์มแวร์, system/OtaUpdater) - two presses check,
-    // two presses on a new version arm it and two more within 8 s install it (settings and memory stay)
+    // T255: firmware update from GitHub (system/OtaUpdater)
     static uint32_t otaArmedAt = 0;
     auto otaArmed = []() { return otaArmedAt && millis() - otaArmedAt < 8000; };
-    items.push_back({"อัปเดตเฟิร์มแวร์",
+    items.push_back({lbl(S::OtaTitle),
                      [otaArmed]() -> String {
+                         char b[64];
                          switch (gOta.state()) {
-                             case OtaUpdater::State::Checking: return String("กำลังตรวจสอบ...");
-                             case OtaUpdater::State::UpToDate: return String("ล่าสุดแล้ว v") + FIRMWARE_VERSION;
+                             case OtaUpdater::State::Checking: return String(uilang::tr(S::OtaChecking));
+                             case OtaUpdater::State::UpToDate:
+                                 snprintf(b, sizeof(b), uilang::tr(S::OtaLatestFmt), FIRMWARE_VERSION);
+                                 return String(b);
                              case OtaUpdater::State::Available:
-                                 return (otaArmed() ? String("ติดตั้ง v") : String("มี v")) + gOta.latest();
+                                 snprintf(b, sizeof(b),
+                                          otaArmed() ? uilang::tr(S::OtaInstallFmt) : uilang::tr(S::OtaHasUpdateFmt),
+                                          gOta.latest().c_str());
+                                 return String(b);
                              case OtaUpdater::State::Downloading:
-                                 return String("ดาวน์โหลด ") + (int)gOta.progress() + "%";
-                             case OtaUpdater::State::Ready: return String("ติดตั้งแล้ว รีสตาร์ท...");
-                             case OtaUpdater::State::Error: return String("ไม่สำเร็จ");
+                                 snprintf(b, sizeof(b), uilang::tr(S::OtaDownloadingFmt), (int)gOta.progress());
+                                 return String(b);
+                             case OtaUpdater::State::Ready: return String(uilang::tr(S::OtaInstalledRestart));
+                             case OtaUpdater::State::Error: return String(uilang::tr(S::Failed));
                              default: return String("v") + FIRMWARE_VERSION;
                          }
                      },
@@ -3082,38 +3173,48 @@ static void setupKeySettings() {
                          }
                      },
                      [otaArmed]() -> String {  // short: one line of 240 px
-                         if (gOta.pendingVerify()) return String("ยืนยันเวอร์ชันใหม่ (1 นาที)");
+                         if (gOta.pendingVerify()) return String(uilang::tr(S::OtaVerifying));
                          switch (gOta.state()) {
                              case OtaUpdater::State::Available:
-                                 return otaArmed() ? String("กด 2 อีกครั้งภายใน 8 วิ")
-                                                   : String("ตอนนี้ v") + FIRMWARE_VERSION;
+                                 return otaArmed()
+                                            ? String(uilang::pick("กด 2 อีกครั้งภายใน 8 วิ", "Press 2x again within 8s",
+                                                                  "8秒内再按2次确认", "Bấm 2 lần nữa trong 8 giây",
+                                                                  "Tekan 2x lagi dlm 8 dtk"))
+                                            : String("v") + FIRMWARE_VERSION;
                              case OtaUpdater::State::Downloading:
-                             case OtaUpdater::State::Ready: return String("ห้ามปิดเครื่อง");
+                             case OtaUpdater::State::Ready: return String(uilang::tr(S::OtaDoNotPowerOff));
                              case OtaUpdater::State::Error: return gOta.error();
-                             default: return String("ตรวจเวอร์ชันใหม่จาก GitHub");
+                             default: return String(uilang::tr(S::OtaFromGithub));
                          }
                      },
                      [otaArmed]() -> const char* {
                          switch (gOta.state()) {
-                             case OtaUpdater::State::Available: return otaArmed() ? "ยืนยัน" : "ติดตั้ง";
+                             case OtaUpdater::State::Available:
+                                 return otaArmed() ? uilang::tr(S::Ok) : uilang::tr(S::OtaInstallBtn);
                              case OtaUpdater::State::Checking:
                              case OtaUpdater::State::Downloading:
                              case OtaUpdater::State::Ready: return nullptr;
-                             case OtaUpdater::State::Error: return "ลองใหม่";
-                             default: return "ตรวจ";
+                             case OtaUpdater::State::Error:
+                                 return uilang::pick("ลองใหม่", "Retry", "重试", "Thử lại", "Coba lagi");
+                             default:
+                                 return uilang::pick("ตรวจ", "Check", "检查", "Kiểm tra", "Periksa");
                          }
                      }});
-    items.push_back({"ข้อมูลเครื่อง",
+    items.push_back({lbl(S::SystemInfoTitle),
                      []() -> String {
                          const char* ss = agent.wifiSsid();
-                         return String(*ss ? ss : "ไม่ได้ต่อ Wi-Fi");
+                         return String(*ss ? ss : uilang::tr(S::WifiNotConnected));
                      },
                      nullptr,
                      []() -> String {
                          return String("fw ") + FIRMWARE_VERSION + "  •  " +
                                 (WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String("-"));
                      }});
-    items.push_back({"ออก", []() -> String { return String("กลับหน้าหลัก"); },
+    items.push_back({lbl(S::Close),
+                     []() -> String {
+                         return String(uilang::pick("กลับหน้าหลัก", "Back to home", "返回主页", "Về trang chủ",
+                                                    "Kembali ke beranda"));
+                     },
                      []() {
                          UiCommand c{};
                          c.type = UiCommand::Home;
@@ -3279,7 +3380,14 @@ void setup() {
     // Wi-Fi password / API key: sealed on the SD card when there is one (else NVS);
     // also imports ai-setup.txt from the card root. Before agent.begin(), which reads the settings.
     gSettings.attachSecretStore(storage.kind() == StorageKind::SdCard ? "/sdcard" : nullptr);
-    if (!audio.begin(&i2c)) gFace.setSystemText("ระบบเสียงผิดพลาด (ES8311 / I2S) ดู Serial log", 0);
+    if (!audio.begin(&i2c)) {
+        gFace.setSystemText(uilang::pick("ระบบเสียงผิดพลาด (ES8311 / I2S) ดู Serial log",
+                                         "Audio error (ES8311 / I2S) check Serial log",
+                                         "音频错误 (ES8311 / I2S) 请查看串口日志",
+                                         "Lỗi âm thanh (ES8311 / I2S) xem Serial log",
+                                         "Error audio (ES8311 / I2S) cek Serial log"),
+                            0);
+    }
 #if defined(BOARD_ZHENGCHEN)
     audio.setPaHook([](bool on) { gExpander.set(Pca9557::kAmp, on); });  // T259: amp auto-off when silent
     gExpander.set(Pca9557::kAmp, false);

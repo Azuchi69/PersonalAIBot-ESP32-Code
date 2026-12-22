@@ -17,6 +17,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "../util/UiLang.h"
+
 namespace wakewords {
 
 struct Word {
@@ -118,13 +120,13 @@ inline uint8_t nextThreshold(uint8_t t) {
 }
 
 inline const char* sensitivityLabel(uint8_t t) {
-    if (t <= 42) return "ตื่นง่ายที่สุด";
-    if (t <= 47) return "ตื่นง่ายมาก";
-    if (t <= 52) return "ตื่นง่าย";
-    if (t <= 57) return "ค่อนข้างง่าย";
-    if (t <= 62) return "กลาง";
-    if (t <= 67) return "ตื่นยาก";
-    return "ตื่นยากสุด";
+    if (t <= 42) return uilang::tr(uilang::S::WakeSens0);
+    if (t <= 47) return uilang::tr(uilang::S::WakeSens1);
+    if (t <= 52) return uilang::tr(uilang::S::WakeSens2);
+    if (t <= 57) return uilang::tr(uilang::S::WakeSens3);
+    if (t <= 62) return uilang::tr(uilang::S::WakeSens4);
+    if (t <= 67) return uilang::tr(uilang::S::WakeSens5);
+    return uilang::tr(uilang::S::WakeSens6);
 }
 
 }  // namespace wakewords

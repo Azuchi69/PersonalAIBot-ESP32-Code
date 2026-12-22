@@ -16,6 +16,7 @@
 
 #include "../util/LiveLang.h"
 #include "../util/TextWrap.h"
+#include "../util/UiLang.h"
 
 LangScreen gLangUi;
 
@@ -132,10 +133,16 @@ void LangScreen::onEnter() {
     if (_st.mode == UiLiveState::Interpreter) {  // the languages it runs with now
         snprintf(_mine, sizeof(_mine), "%s", _st.from);
         snprintf(_other, sizeof(_other), "%s", _st.target);
+    } else if (!_userPickedPair || !_mine[0] || !_other[0]) {
+        const char* curUi = uilang::id(uilang::current());
+        snprintf(_mine, sizeof(_mine), "%s", curUi);
+        snprintf(_other, sizeof(_other), "%s", !strcmp(curUi, "en") ? "th" : "en");
     }
     if (!_lessonLang[0]) {
+        const char* curUi = uilang::id(uilang::current());
         snprintf(_lessonLang, sizeof(_lessonLang), "%s",
-                 _st.lessonLang[0] ? _st.lessonLang : (_st.lastLesson[0] ? _st.lastLesson : "en"));
+                 _st.lessonLang[0] ? _st.lessonLang
+                                   : (_st.lastLesson[0] ? _st.lastLesson : (!strcmp(curUi, "en") ? "th" : "en")));
     }
 }
 
@@ -282,7 +289,7 @@ void LangScreen::ask(const char* what) {  // the lessons / the saved meetings ar
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
         Serial.println("[UI] language screen: the request did not go through");
 #else
-        gUi.setToast("ส่งคำขอไม่สำเร็จ ลองใหม่", 2000);
+        gUi.setToast(uilang::tr(uilang::S::RequestFailedToast), 2000);
 #endif
     }
 }
@@ -306,6 +313,7 @@ void LangScreen::act(uint8_t id) {
                 memcpy(otherSlot, slot, 12);
             }
             snprintf(slot, 12, "%s", t[i].code);
+            if (_pickSlot == 0 || _pickSlot == 1) _userPickedPair = true;
         }
         _page = _pickBack;
         return;
@@ -334,6 +342,7 @@ void LangScreen::act(uint8_t id) {
             memcpy(t, _mine, sizeof(t));
             memcpy(_mine, _other, sizeof(t));
             memcpy(_other, t, sizeof(t));
+            _userPickedPair = true;
             break;
         }
         case kStartInterp:
@@ -355,23 +364,45 @@ void LangScreen::act(uint8_t id) {
             host->uiLiveCommand(cmd);
             break;
         case kLessonStart:
-            snprintf(buf, sizeof(buf), _st.lessonLang[0] ? "สอนภาษา%sต่อเลย" : "เริ่มสอนภาษา%sให้หน่อย",
+            snprintf(buf, sizeof(buf),
+                     _st.lessonLang[0]
+                         ? uilang::pick("สอนภาษา%sต่อเลย", "Continue teaching %s", "继续教我%s",
+                                        "Tiếp tục dạy tiếng %s", "Lanjutkan pelajaran bahasa %s")
+                         : uilang::pick("เริ่มสอนภาษา%sให้หน่อย", "Start teaching me %s", "开始教我%s",
+                                        "Bắt đầu dạy tôi tiếng %s", "Mulai ajari saya bahasa %s"),
                      livelang::label(_lessonLang));
             ask(buf);
             break;
         case kLessonDrill:
-            snprintf(buf, sizeof(buf), "ฝึกออกเสียงภาษา%s", livelang::label(_lessonLang));
+            snprintf(buf, sizeof(buf),
+                     uilang::pick("ฝึกออกเสียงภาษา%s", "Pronunciation drill for %s", "%s发音练习",
+                                  "Luyện phát âm tiếng %s", "Latihan pengucapan bahasa %s"),
+                     livelang::label(_lessonLang));
             ask(buf);
             break;
         case kLessonReview:
-            snprintf(buf, sizeof(buf), "ทบทวนคำศัพท์ภาษา%s", livelang::label(_lessonLang));
+            snprintf(buf, sizeof(buf),
+                     uilang::pick("ทบทวนคำศัพท์ภาษา%s", "Review %s vocabulary", "复习%s词汇",
+                                  "Ôn tập từ vựng tiếng %s", "Ulas kosakata bahasa %s"),
+                     livelang::label(_lessonLang));
             ask(buf);
             break;
-        case kLessonEnd: ask("จบบทเรียนภาษาวันนี้แล้ว"); break;
-        case kMeetSummary: ask("สรุปบันทึกประชุมครั้งล่าสุดให้ฟังหน่อย"); break;
+        case kLessonEnd:
+            ask(uilang::pick("จบบทเรียนภาษาวันนี้แล้ว", "End today's language lesson", "结束今天的语言课程",
+                             "Kết thúc bài học hôm nay", "Akhiri pelajaran bahasa hari ini"));
+            break;
+        case kMeetSummary:
+            ask(uilang::pick("สรุปบันทึกประชุมครั้งล่าสุดให้ฟังหน่อย", "Summarize the latest meeting notes",
+                             "请总结最近的会议记录", "Tóm tắt ghi chú cuộc họp gần nhất",
+                             "Ringkas catatan rapat terbaru"));
+            break;
         case kMeetList: openMeetings(); break;  // T241: the list on the screen (was a question to the assistant)
         case kMeetSumOne:
-            snprintf(buf, sizeof(buf), "สรุปบันทึกประชุมเมื่อ %s ให้ฟังหน่อย", _view.when);
+            snprintf(buf, sizeof(buf),
+                     uilang::pick("สรุปบันทึกประชุมเมื่อ %s ให้ฟังหน่อย", "Summarize meeting notes from %s",
+                                  "请总结 %s 的会议记录", "Tóm tắt ghi chú cuộc họp lúc %s",
+                                  "Ringkas catatan rapat pada %s"),
+                     _view.when);
             ask(buf);
             break;
         case kMeetDel:
@@ -380,12 +411,14 @@ void LangScreen::act(uint8_t id) {
         case kMeetDelNo: _delAsk = false; break;
         case kMeetDelYes: {
             _delAsk = false;
-            const char* why = host ? host->uiDeleteMeeting(_view.name) : "ลบไม่ได้";
+            const char* why = host ? host->uiDeleteMeeting(_view.name)
+                                   : uilang::pick("ลบไม่ได้", "Cannot delete", "无法删除", "Không thể xóa",
+                                                  "Gagal menghapus");
             if (why) {
                 note(why);
             } else {
                 openMeetings();
-                note("ลบบันทึกแล้ว");
+                note(uilang::pick("ลบบันทึกแล้ว", "Note deleted", "已删除记录", "Đã xóa ghi chú", "Catatan dihapus"));
             }
             break;
         }
@@ -421,7 +454,8 @@ void LangScreen::openMeeting(size_t i) {
     _viewSize = gUi.host()->uiMeetingText(_view.name, _viewText, kViewMax);
     if (_viewSize < 0) {
         closeMeeting();
-        note("เปิดบันทึกนี้ไม่ได้");
+        note(uilang::pick("เปิดบันทึกนี้ไม่ได้", "Cannot open note", "无法打开记录", "Không mở được ghi chú",
+                          "Gagal buka catatan"));
         return;
     }
     const lgfx::IFont* font = fBody();
@@ -448,9 +482,9 @@ void LangScreen::drawMeetList(LGFX_Sprite& c) {
     const int top = ui::kTitleH + (kTall ? 12 : 4), bottom = ui::H - (kTall ? 24 : 2);
     const int rowH = kTall ? 104 : 46, gap = kTall ? 12 : 6;
     if (_meets.empty()) {
-        wrapped(c, "ยังไม่มีบันทึกประชุมที่เก็บไว้ (เก็บในการ์ด SD)", kPad, top + (bottom - top) / 2 - kLh,
-                ui::W - 2 * kPad, 2, fBody(), kLh, ui::DIM, nullptr, false);
-        gUi.drawTitle(c, "บันทึกประชุม", true);
+        wrapped(c, uilang::tr(uilang::S::MeetNoSaved), kPad, top + (bottom - top) / 2 - kLh, ui::W - 2 * kPad, 2,
+                fBody(), kLh, ui::DIM, nullptr, false);
+        gUi.drawTitle(c, uilang::tr(uilang::S::MeetingTitle), true);
         return;
     }
     const int total = (int)_meets.size() * (rowH + gap) - gap;
@@ -464,8 +498,8 @@ void LangScreen::drawMeetList(LGFX_Sprite& c) {
         const uint8_t id = (uint8_t)(kMeetRow0 + i);
         c.fillSmoothRoundRect(kPad, y, ui::W - 2 * kPad, rowH, S(10), _pressed == id ? ui::PANEL_HI : kBox);
         c.fillSmoothRoundRect(kPad, y, S(6), rowH, S(3), m.recording ? ui::ERR : kTileCol[2]);  // a teal edge
-        char size[24];
-        if (m.recording) snprintf(size, sizeof(size), "• กำลังจด");
+        char size[32];
+        if (m.recording) snprintf(size, sizeof(size), "• %s", uilang::tr(uilang::S::MeetRecording));
         else if (m.bytes < 1024) snprintf(size, sizeof(size), "%lu B", (unsigned long)m.bytes);
         else snprintf(size, sizeof(size), "%.1f KB", m.bytes / 1024.0f);
         const int sw = kTall ? 150 : (kNarrow ? 64 : 84);
@@ -484,7 +518,7 @@ void LangScreen::drawMeetList(LGFX_Sprite& c) {
         c.fillRoundRect(ui::W - S(4), ty, S(3), th, 1, ui::LINE);
     }
     char title[48];
-    snprintf(title, sizeof(title), "บันทึกประชุม (%u)", (unsigned)_meets.size());
+    snprintf(title, sizeof(title), "%s (%u)", uilang::tr(uilang::S::MeetingTitle), (unsigned)_meets.size());
     gUi.drawTitle(c, title, true);
 }
 
@@ -531,21 +565,25 @@ void LangScreen::drawMeetView(LGFX_Sprite& c) {
         c.fillRoundRect(ui::W - S(4), ty, S(3), th, 1, ui::LINE);
     }
     if (_viewSize > (long)_viewText.size()) {  // (more than the page reads)
-        gUi.drawFitted(c, "...ยาวเกินจอ แสดงเฉพาะช่วงแรก", ui::W / 2, bottom + (kTall ? 4 : 1), ui::W - 2 * kPad, fBody(),
-                       ui::WARN, textdatum_t::bottom_center);
+        gUi.drawFitted(c,
+                       uilang::pick("...ยาวเกินจอ แสดงเฉพาะช่วงแรก", "...Too long, showing start only",
+                                    "...内容过长，仅显示前段", "...Quá dài, chỉ hiện phần đầu",
+                                    "...Terlalu panjang, tampilkan awal"),
+                       ui::W / 2, bottom + (kTall ? 4 : 1), ui::W - 2 * kPad, fBody(), ui::WARN,
+                       textdatum_t::bottom_center);
     }
     const int bw = (ui::W - 2 * kPad - kGap) / 2;
     if (_delAsk) {  // asks first: a deleted meeting is gone for good
         const int ah = kTall ? 2 * kLh + 24 : 30, ay = barY - ah - (kTall ? 12 : 2);
         c.fillSmoothRoundRect(kPad, ay, ui::W - 2 * kPad, ah, S(8), ui::PANEL);
-        gUi.drawFitted(c, fit("ลบบันทึกนี้? กู้คืนไม่ได้", "ลบ? กู้คืนไม่ได้"), ui::W / 2, ay + ah / 2, ui::W - 2 * kPad - S(12),
+        gUi.drawFitted(c, uilang::tr(uilang::S::MeetDeleteConfirm), ui::W / 2, ay + ah / 2, ui::W - 2 * kPad - S(12),
                        fBody(), ui::WARN, textdatum_t::middle_center);
-        button(c, kPad, barY, bw, kBtnH, "ยกเลิก", ui::PANEL_HI, kMeetDelNo);
-        button(c, kPad + bw + kGap, barY, bw, kBtnH, "ลบเลย", kStopCol, kMeetDelYes, ui::TEXT, 7);
+        button(c, kPad, barY, bw, kBtnH, uilang::tr(uilang::S::Cancel), ui::PANEL_HI, kMeetDelNo);
+        button(c, kPad + bw + kGap, barY, bw, kBtnH, uilang::tr(uilang::S::Delete), kStopCol, kMeetDelYes, ui::TEXT, 7);
     } else {
-        button(c, kPad, barY, bw, kBtnH, fit("สรุปให้ฟัง", "สรุป"), ui::PANEL_HI, kMeetSumOne);
-        if (_view.recording) button(c, kPad + bw + kGap, barY, bw, kBtnH, "กำลังจด", ui::PANEL, 0, ui::DIM);
-        else button(c, kPad + bw + kGap, barY, bw, kBtnH, "ลบ", kStopCol, kMeetDel, ui::TEXT, 7);
+        button(c, kPad, barY, bw, kBtnH, uilang::tr(uilang::S::MeetSummary), ui::PANEL_HI, kMeetSumOne);
+        if (_view.recording) button(c, kPad + bw + kGap, barY, bw, kBtnH, uilang::tr(uilang::S::MeetRecording), ui::PANEL, 0, ui::DIM);
+        else button(c, kPad + bw + kGap, barY, bw, kBtnH, uilang::tr(uilang::S::Delete), kStopCol, kMeetDel, ui::TEXT, 7);
     }
     gUi.drawTitle(c, _view.when, true);
 }
@@ -652,29 +690,35 @@ void LangScreen::drawStatusLine(LGFX_Sprite& c, int y) {
     uint16_t col = ui::DIM;
     char buf[96];
     if (_st.pending) {
-        text = "กำลังเริ่ม... (รอผู้ช่วยพูดจบก่อน)";
+        text = uilang::pick("กำลังเริ่ม... (รอผู้ช่วยพูดจบก่อน)", "Starting... (waiting for reply)",
+                            "正在启动...（等待回复结束）", "Đang bắt đầu... (chờ nói xong)",
+                            "Memulai... (tunggu balasan selesai)");
         col = ui::WARN;
     } else {
         switch (_st.voice) {
             case UiLiveState::Connecting:
-                text = "กำลังเชื่อมต่อ...";
+                text = uilang::tr(uilang::S::StateConnecting);
                 col = ui::WARN;
                 break;
             case UiLiveState::Listening:
-                snprintf(buf, sizeof(buf), "พูดได้เลย (ภาษา%s)", livelang::label(_st.from));
+                snprintf(buf, sizeof(buf),
+                         uilang::pick("พูดได้เลย (%s)", "Speak now (%s)", "请说 (%s)", "Nói ngay (%s)",
+                                      "Silakan bicara (%s)"),
+                         livelang::label(_st.from));
                 text = buf;
                 col = ui::OK;
                 break;
             case UiLiveState::UserTalking:
-                text = "กำลังฟัง...";
+                text = uilang::tr(uilang::S::InterpListening);
                 col = ui::USER;
                 break;
             case UiLiveState::Waiting:
-                text = "พูดจบแล้วจะพูดคำแปล";
+                text = uilang::pick("พูดจบแล้วจะพูดคำแปล", "Translating after you pause", "说完后播放翻译",
+                                    "Sẽ dịch khi bạn dừng nói", "Menerjemahkan setelah jeda");
                 col = ui::USER;
                 break;
             case UiLiveState::Speaking:
-                text = "กำลังพูดคำแปล (ไมค์พักชั่วคราว)";
+                text = uilang::tr(uilang::S::InterpTranslating);
                 col = ui::ACCENT;
                 break;
         }
@@ -775,8 +819,9 @@ void LangScreen::drawTile(LGFX_Sprite& c, int x, int y, int w, int h, int kind, 
     }
     gUi.drawFitted(c, name, cx, y + h - (kWide ? 48 : 40), w - 8, fBody(), ui::TEXT, textdatum_t::middle_center);
     if (on) {
-        gUi.drawFitted(c, "• ทำงานอยู่", cx, y + h - (kWide ? 20 : 16), w - 8, fBody(), ui::OK,
-                       textdatum_t::middle_center);
+        gUi.drawFitted(c,
+                       uilang::pick("• ทำงานอยู่", "• Active", "• 运行中", "• Đang chạy", "• Aktif"),
+                       cx, y + h - (kWide ? 20 : 16), w - 8, fBody(), ui::OK, textdatum_t::middle_center);
     }
     addHit(x, y, w, h, id);
 }
@@ -786,22 +831,28 @@ void LangScreen::drawHome(LGFX_Sprite& c) {  // (the 320x240 panels only)
     const int w = (ui::W - 2 * gap - 20) / 3;
     const int y = ui::kTitleH + 8, h = 150;
     int x = 10;
-    drawTile(c, x, y, w, h, 0, "แปลภาษา", _st.mode == UiLiveState::Interpreter, kTileInterp);  // T258
+    drawTile(c, x, y, w, h, 0, uilang::tr(uilang::S::InterpShort), _st.mode == UiLiveState::Interpreter, kTileInterp);
     x += w + gap;
-    drawTile(c, x, y, w, h, 1, "สอนภาษา", _st.mode == UiLiveState::Drill || _st.lessonLang[0], kTileLesson);
+    drawTile(c, x, y, w, h, 1, uilang::tr(uilang::S::LessonShort), _st.mode == UiLiveState::Drill || _st.lessonLang[0], kTileLesson);
     x += w + gap;
-    drawTile(c, x, y, w, h, 2, "จดประชุม", _st.mode == UiLiveState::Meeting, kTileMeet);
-    const char* hint = "แตะเพื่อเริ่ม ปัดซ้าย-ขวาก็ได้ หรือสั่งด้วยเสียง";
+    drawTile(c, x, y, w, h, 2, uilang::tr(uilang::S::MeetingShort), _st.mode == UiLiveState::Meeting, kTileMeet);
+    const char* hint = uilang::pick("แตะเพื่อเริ่ม ปัดซ้าย-ขวาก็ได้ หรือสั่งด้วยเสียง",
+                                    "Tap to start, swipe, or use voice",
+                                    "点击开始、左右滑动或语音指令",
+                                    "Chạm để bắt đầu, vuốt hoặc nói",
+                                    "Ketuk untuk mulai, geser, atau bicara");
     char buf[96];
-    if (_st.pending) hint = "กำลังเริ่มโหมด...";
-    else if (_st.lessonLang[0] && _st.mode == UiLiveState::None) {
-        snprintf(buf, sizeof(buf), "กำลังเรียนภาษา%s • %u นาที", livelang::label(_st.lessonLang),
-                 (unsigned)_st.lessonMinutes);
+    if (_st.pending) {
+        hint = uilang::pick("กำลังเริ่มโหมด...", "Starting mode...", "正在启动模式...", "Đang mở chế độ...",
+                            "Memulai mode...");
+    } else if (_st.lessonLang[0] && _st.mode == UiLiveState::None) {
+        snprintf(buf, sizeof(buf), "%s • %u %s", livelang::label(_st.lessonLang), (unsigned)_st.lessonMinutes,
+                 uilang::tr(uilang::S::Minutes));
         hint = buf;
     }
     gUi.drawFitted(c, hint, ui::W / 2, y + h + (ui::H - y - h) / 2, ui::W - 16, fBody(), ui::DIM,
                    textdatum_t::middle_center);
-    gUi.drawTitle(c, "โหมดภาษา", true);
+    gUi.drawTitle(c, uilang::tr(uilang::S::LangScreenTitle), true);
 }
 
 void LangScreen::drawInterpreter(LGFX_Sprite& c) {
@@ -812,8 +863,10 @@ void LangScreen::drawInterpreter(LGFX_Sprite& c) {
         const int cw = kTall ? 194 : (kWide ? 124 : 96), ch = kTall ? 120 : 48, y = ui::kTitleH + (kTall ? 150 : 34);
         const int lx = kTall ? 18 : (kWide ? 14 : 6), rx = ui::W - cw - lx;
         const int ly = y - (kTall ? 36 : 16);
-        gUi.drawFitted(c, "ภาษาของคุณ", lx + cw / 2, ly, cw, fBody(), ui::DIM, textdatum_t::middle_center);
-        gUi.drawFitted(c, "ภาษาอีกฝ่าย", rx + cw / 2, ly, cw, fBody(), ui::DIM, textdatum_t::middle_center);
+        gUi.drawFitted(c, uilang::tr(uilang::S::InterpMineLabel), lx + cw / 2, ly, cw, fBody(), ui::DIM,
+                       textdatum_t::middle_center);
+        gUi.drawFitted(c, uilang::tr(uilang::S::InterpOtherLabel), rx + cw / 2, ly, cw, fBody(), ui::DIM,
+                       textdatum_t::middle_center);
         chip(c, lx, y, cw, ch, livelang::label(_mine), kMine);
         chip(c, rx, y, cw, ch, livelang::label(_other), kOther);
         // ⇄ between them
@@ -825,20 +878,30 @@ void LangScreen::drawInterpreter(LGFX_Sprite& c) {
         c.fillTriangle(sx - S(9), sy + S(5), sx - S(3), sy, sx - S(3), sy + S(10), ui::ACCENT);
         addHit(sx - S(22), sy - S(22), S(44), S(44), kSwapSetup);
         wrapped(c,
-                keyHints ? "กด BOOT = กลับหน้าหลัก • สั่งด้วยเสียง เช่น \"แปลเป็นภาษาญี่ปุ่น\""  // T247
-                         : fit("พูดจบแล้วเครื่องจะพูดคำแปล • หยุด: กดปุ่ม พูดว่า \"หยุดแปล\" หรือเรียกชื่อผู้ช่วย",
-                               "พูดจบแล้วเครื่องพูดคำแปล หยุด: กดปุ่ม หรือพูดว่า \"หยุดแปล\""),
+                keyHints ? uilang::pick("กด BOOT = กลับหน้าหลัก • สั่งด้วยเสียง เช่น \"แปลเป็นภาษาญี่ปุ่น\"",
+                                        "BOOT = Home • Or ask by voice to translate",
+                                        "按BOOT=回主页 • 也可语音说\"翻译成日语\"",
+                                        "BOOT = Trang chủ • Hoặc nói để dịch",
+                                        "BOOT = Beranda • Atau ucapkan untuk menerjemahkan")
+                         : uilang::tr(uilang::S::InterpTapSwapHint),
                 kPad, y + ch + (kTall ? 70 : 8), ui::W - 2 * kPad, kTall ? 4 : 2, fBody(), kTall ? kLh : 24, ui::DIM,
                 nullptr, false);
         if (_st.pending && _st.mode == UiLiveState::Interpreter) {
-            button(c, kPad, kBtnY, bw, kBtnH, "กำลังเริ่ม...", ui::PANEL, 0, ui::WARN);
-            button(c, kPad + bw + kGap, kBtnY, bw, kBtnH, "ยกเลิก", ui::PANEL_HI, kStop, ui::TEXT, 2);
+            button(c, kPad, kBtnY, bw, kBtnH,
+                   uilang::pick("กำลังเริ่ม...", "Starting...", "启动中...", "Đang mở...", "Memulai..."),
+                   ui::PANEL, 0, ui::WARN);
+            button(c, kPad + bw + kGap, kBtnY, bw, kBtnH, uilang::tr(uilang::S::Cancel), ui::PANEL_HI, kStop, ui::TEXT,
+                   2);
         } else if (_st.mode != UiLiveState::None) {
-            button(c, kPad, kBtnY, ui::W - 2 * kPad, kBtnH, "มีโหมดอื่นทำงานอยู่", ui::PANEL, 0, ui::DIM);
+            button(c, kPad, kBtnY, ui::W - 2 * kPad, kBtnH,
+                   uilang::pick("มีโหมดอื่นทำงานอยู่", "Another mode is active", "其他模式运行中",
+                                "Chế độ khác đang chạy", "Mode lain sedang aktif"),
+                   ui::PANEL, 0, ui::DIM);
         } else {
-            button(c, kPad, kBtnY, ui::W - 2 * kPad, kBtnH, "เริ่มแปล", kGo, kStartInterp, ui::TEXT, 1);
+            button(c, kPad, kBtnY, ui::W - 2 * kPad, kBtnH, uilang::tr(uilang::S::InterpStart), kGo, kStartInterp,
+                   ui::TEXT, 1);
         }
-        gUi.drawTitle(c, "แปลภาษา", true);
+        gUi.drawTitle(c, uilang::tr(uilang::S::InterpTitle), true);
         return;
     }
     // ---- on: the captions of both sides, who talks, swap / stop
@@ -848,14 +911,25 @@ void LangScreen::drawInterpreter(LGFX_Sprite& c) {
     wrapped(c, _st.heard, inX, hY + (kTall ? 12 : 3), inW, kTall ? 4 : 2, fBody(), kLh, ui::USER, "...");
     const int sY = hY + hH + (kTall ? 14 : 2), sH = kTall ? 5 * kLhBig + 24 : 66;
     c.fillSmoothRoundRect(boxX, sY, boxW, sH, S(8), kBox);
-    wrapped(c, _st.said, inX, sY + (kTall ? 12 : 3), inW, kTall ? 5 : 2, fBig(), kLhBig, ui::TEXT, "คำแปลจะขึ้นตรงนี้");
+    wrapped(c, _st.said, inX, sY + (kTall ? 12 : 3), inW, kTall ? 5 : 2, fBig(), kLhBig, ui::TEXT,
+            uilang::pick("คำแปลจะขึ้นตรงนี้", "Translation appears here", "译文将显示在这里",
+                         "Bản dịch sẽ hiện ở đây", "Terjemahan tampil di sini"));
     drawStatusLine(c, kTall ? sY + sH + 42 : ui::kTitleH + 143);
     // T247: no touch - the BOOT key does them (one press = swap, two = stop)
-    button(c, kPad, kBtnY, bw, kBtnH, keyHints ? "กด1 สลับ" : "สลับทิศ", ui::PANEL_HI, kSwap, ui::TEXT, 3);
+    button(c, kPad, kBtnY, bw, kBtnH,
+           keyHints ? uilang::pick("กด1 สลับ", "1x Swap", "1按切换", "Bấm1 Đổi", "1x Tukar")
+                    : uilang::tr(uilang::S::InterpSwap),
+           ui::PANEL_HI, kSwap, ui::TEXT, 3);
 #if defined(BOARD_ZHENGCHEN)  // T259: BOOT held stops it there
-    button(c, kPad + bw + kGap, kBtnY, bw, kBtnH, keyHints ? "ค้าง หยุด" : "หยุดแปล", kStopCol, kStop, ui::TEXT, 2);
+    button(c, kPad + bw + kGap, kBtnY, bw, kBtnH,
+           keyHints ? uilang::pick("ค้าง หยุด", "Hold Stop", "长按停止", "Giữ Dừng", "Tahan Stop")
+                    : uilang::tr(uilang::S::InterpStop),
+           kStopCol, kStop, ui::TEXT, 2);
 #else
-    button(c, kPad + bw + kGap, kBtnY, bw, kBtnH, keyHints ? "กด2 หยุด" : "หยุดแปล", kStopCol, kStop, ui::TEXT, 2);
+    button(c, kPad + bw + kGap, kBtnY, bw, kBtnH,
+           keyHints ? uilang::pick("กด2 หยุด", "2x Stop", "2按停止", "Bấm2 Dừng", "2x Stop")
+                    : uilang::tr(uilang::S::InterpStop),
+           kStopCol, kStop, ui::TEXT, 2);
 #endif
     // (the P4's fonts have no "→": a box showed)
     snprintf(title, sizeof(title), kTall ? "%s > %s" : "%s → %s", livelang::label(_st.from),
@@ -871,77 +945,91 @@ void LangScreen::drawLesson(LGFX_Sprite& c) {
     if (_st.mode == UiLiveState::Drill && !_st.pending) {  // the pronunciation drill (a mode of its own)
         const int bx = kTall ? 14 : 6, by = ui::kTitleH + (kTall ? 16 : 4), bh = kTall ? 540 : 120;
         c.fillSmoothRoundRect(bx, by, ui::W - 2 * bx, bh, S(8), kBox);
-        wrapped(c, "พูดประโยคบนการ์ดตามให้ชัดๆ — ผลจะขึ้นบนการ์ดหลังพูดจบ", bx + S(8), by + S(6),
-                ui::W - 2 * bx - S(16), kTall ? 3 : 2, fBody(), kLh, ui::DIM, nullptr, false);
+        wrapped(c,
+                uilang::pick("พูดประโยคบนการ์ดตามให้ชัดๆ — ผลจะขึ้นบนการ์ดหลังพูดจบ",
+                             "Read the sentence on the card clearly — score shows when done",
+                             "清晰朗读卡片上的句子 — 读完后显示评分",
+                             "Đọc rõ câu trên thẻ — điểm sẽ hiện sau khi đọc",
+                             "Baca kalimat di kartu dengan jelas — skor tampil setelahnya"),
+                bx + S(8), by + S(6), ui::W - 2 * bx - S(16), kTall ? 3 : 2, fBody(), kLh, ui::DIM, nullptr, false);
         wrapped(c, _st.heard, bx + S(8), by + (kTall ? 4 * kLh : 60), ui::W - 2 * bx - S(16), kTall ? 5 : 2,
                 kTall ? fBig() : fBody(), kTall ? kLhBig : kLh, ui::USER, nullptr);
-        button(c, kPad, kBtnY, bw, kBtnH, fit("ประโยคถัดไป", "ถัดไป"), ui::PANEL_HI, kSwap, ui::TEXT, 5);
-        button(c, kPad + bw + kGap, kBtnY, bw, kBtnH, "จบการฝึก", kStopCol, kStop, ui::TEXT, 2);
-        gUi.drawTitle(c, "ฝึกออกเสียง", true);
+        button(c, kPad, kBtnY, bw, kBtnH, uilang::tr(uilang::S::Next), ui::PANEL_HI, kSwap, ui::TEXT, 5);
+        button(c, kPad + bw + kGap, kBtnY, bw, kBtnH, uilang::tr(uilang::S::LessonEnd), kStopCol, kStop, ui::TEXT, 2);
+        gUi.drawTitle(c, uilang::tr(uilang::S::LessonDrill), true);
         return;
     }
     const int cw = kTall ? 280 : (kWide ? 170 : 150), ch = kTall ? 92 : 44, y = ui::kTitleH + (kTall ? 74 : 30);
-    gUi.drawFitted(c, "ภาษาที่เรียน", kPad + 2, y - (kTall ? 28 : 14), S(140), fBody(), ui::DIM, textdatum_t::middle_left);
+    gUi.drawFitted(c, uilang::tr(uilang::S::LessonLangLabel), kPad + 2, y - (kTall ? 28 : 14), S(140), fBody(), ui::DIM,
+                   textdatum_t::middle_left);
     chip(c, kPad, y, cw, ch, livelang::label(_lessonLang), kLessonLang);
     char info[96] = "";
     if (_st.lessonLang[0]) {
-        snprintf(info, sizeof(info), "กำลังเรียน %u นาที", (unsigned)_st.lessonMinutes);
+        snprintf(info, sizeof(info), "%u %s", (unsigned)_st.lessonMinutes, uilang::tr(uilang::S::Minutes));
         gUi.drawFitted(c, info, ui::W - kPad, y + ch / 2, ui::W - cw - kPad - S(18), fBody(), ui::OK,
                        textdatum_t::middle_right);
     }
     // 2 x 2 actions (the assistant teaches: each is a request to it)
     const int bh = kTall ? 130 : 42, y1 = y + ch + (kTall ? 44 : 14), y2 = y1 + bh + (kTall ? 20 : 8);
     const bool on = _st.lessonLang[0] != 0;
-    button(c, kPad, y1, bw, bh, on ? "เรียนต่อ" : fit("เริ่มบทเรียน", "เริ่มเรียน"), kGo, kLessonStart, ui::TEXT,
-           kNarrow ? 0 : 1);
-    button(c, kPad + bw + kGap, y1, bw, bh, fit("ฝึกออกเสียง", "ฝึกพูด"), ui::PANEL_HI, kLessonDrill, ui::TEXT,
+    button(c, kPad, y1, bw, bh,
+           on ? uilang::pick("เรียนต่อ", "Continue", "继续学习", "Học tiếp", "Lanjut")
+              : uilang::tr(uilang::S::LessonStart),
+           kGo, kLessonStart, ui::TEXT, kNarrow ? 0 : 1);
+    button(c, kPad + bw + kGap, y1, bw, bh, uilang::tr(uilang::S::LessonDrill), ui::PANEL_HI, kLessonDrill, ui::TEXT,
            kNarrow ? 0 : 6);
     // (no lesson on: the review takes the whole row)
-    button(c, kPad, y2, on ? bw : ui::W - 2 * kPad, bh, on ? fit("ทบทวนคำศัพท์", "ทบทวน") : "ทบทวนคำศัพท์", ui::PANEL_HI,
+    button(c, kPad, y2, on ? bw : ui::W - 2 * kPad, bh, uilang::tr(uilang::S::LessonReview), ui::PANEL_HI,
            kLessonReview);
-    if (on) button(c, kPad + bw + kGap, y2, bw, bh, "จบบทเรียน", kStopCol, kLessonEnd, ui::TEXT, kNarrow ? 0 : 2);
+    if (on) button(c, kPad + bw + kGap, y2, bw, bh, uilang::tr(uilang::S::LessonEnd), kStopCol, kLessonEnd, ui::TEXT, kNarrow ? 0 : 2);
     if (kTall) {  // the room below: how a lesson goes
-        wrapped(c, "ผู้ช่วยเป็นครู: แตะปุ่มแล้วคุยต่อบนหน้าหลัก ฝึกออกเสียงจะมีการ์ดประโยคให้พูดตาม และให้คะแนนทุกประโยค",
-                kPad, y2 + bh + 48, ui::W - 2 * kPad, 4, fBody(), kLh, ui::DIM, nullptr, false);
+        wrapped(c, uilang::tr(uilang::S::LessonHint), kPad, y2 + bh + 48, ui::W - 2 * kPad, 4, fBody(), kLh, ui::DIM,
+                nullptr, false);
     }
-    gUi.drawTitle(c, "สอนภาษา", true);
+    gUi.drawTitle(c, uilang::tr(uilang::S::LessonTitle), true);
 }
 
 void LangScreen::drawMeeting(LGFX_Sprite& c) {
     const bool on = _st.mode == UiLiveState::Meeting && !_st.pending;
     const int bw = (ui::W - 2 * kPad - kGap) / 2;
     if (!on) {
-        wrapped(c,
-                fit("จดทุกคำที่ได้ยินเก็บลงเครื่อง (การ์ด SD) ข้อความขึ้นบนจอระหว่างประชุม จบแล้วให้ผู้ช่วยสรุปได้",
-                    "จดทุกคำที่ได้ยินลงการ์ด SD จบแล้วให้ผู้ช่วยสรุปได้"),
-                kPad, ui::kTitleH + (kTall ? 70 : 8), ui::W - 2 * kPad, kTall ? 4 : 3, fBody(), kLh,
-                ui::DIM, nullptr, false);
+        wrapped(c, uilang::tr(uilang::S::MeetingSub), kPad, ui::kTitleH + (kTall ? 70 : 8), ui::W - 2 * kPad,
+                kTall ? 4 : 3, fBody(), kLh, ui::DIM, nullptr, false);
         const int sy = ui::kTitleH + (kTall ? 300 : 92), sh = kTall ? 120 : 44;
         if (_st.pending && _st.mode == UiLiveState::Meeting) {
-            button(c, kPad, sy, ui::W - 2 * kPad, sh, "กำลังเริ่ม...", ui::PANEL, 0, ui::WARN);
+            button(c, kPad, sy, ui::W - 2 * kPad, sh,
+                   uilang::pick("กำลังเริ่ม...", "Starting...", "启动中...", "Đang mở...", "Memulai..."),
+                   ui::PANEL, 0, ui::WARN);
         } else if (_st.mode != UiLiveState::None) {
-            button(c, kPad, sy, ui::W - 2 * kPad, sh, "มีโหมดอื่นทำงานอยู่", ui::PANEL, 0, ui::DIM);
+            button(c, kPad, sy, ui::W - 2 * kPad, sh,
+                   uilang::pick("มีโหมดอื่นทำงานอยู่", "Another mode is active", "其他模式运行中",
+                                "Chế độ khác đang chạy", "Mode lain sedang aktif"),
+                   ui::PANEL, 0, ui::DIM);
         } else {
-            button(c, kPad, sy, ui::W - 2 * kPad, sh, "เริ่มจดบันทึก", kGo, kMeetStart, ui::TEXT, 4);
+            button(c, kPad, sy, ui::W - 2 * kPad, sh, uilang::tr(uilang::S::MeetStart), kGo, kMeetStart, ui::TEXT, 4);
         }
         const int ly = kTall ? kBtnY : ui::H - 50, lh = kTall ? kBtnH : 42;
-        button(c, kPad, ly, bw, lh, "สรุปครั้งล่าสุด", ui::PANEL_HI, kMeetSummary);
-        button(c, kPad + bw + kGap, ly, bw, lh, fit("รายการประชุม", "รายการ"), ui::PANEL_HI, kMeetList);
-        gUi.drawTitle(c, "จดบันทึกประชุม", true);
+        button(c, kPad, ly, bw, lh, uilang::tr(uilang::S::MeetSummary), ui::PANEL_HI, kMeetSummary);
+        button(c, kPad + bw + kGap, ly, bw, lh, uilang::tr(uilang::S::MeetSavedList), ui::PANEL_HI, kMeetList);
+        gUi.drawTitle(c, uilang::tr(uilang::S::MeetingTitle), true);
         return;
     }
     const int bx = kTall ? 14 : 6, by = ui::kTitleH + (kTall ? 16 : 4), bh = kTall ? 10 * kLh + 24 : 124;
     c.fillSmoothRoundRect(bx, by, ui::W - 2 * bx, bh, S(8), kBox);
     wrapped(c, _st.heard, bx + S(8), by + (kTall ? 12 : 4), ui::W - 2 * bx - S(16), kTall ? 10 : 4, fBody(), kLh,
-            ui::TEXT, "เริ่มพูดได้เลย...");
+            ui::TEXT, uilang::pick("เริ่มพูดได้เลย...", "Start speaking...", "请开始说话...", "Hãy bắt đầu nói...",
+                                   "Mulai bicara..."));
     char line[96];
-    snprintf(line, sizeof(line), "จดแล้ว %lu ตัวอักษร", (unsigned long)_st.chars);
+    snprintf(line, sizeof(line),
+             uilang::pick("จดแล้ว %lu ตัวอักษร", "Recorded %lu chars", "已记录 %lu 字", "Đã ghi %lu ký tự",
+                          "Tercatat %lu karakter"),
+             (unsigned long)_st.chars);
     const float k = 0.6f + 0.4f * sinf(_pulse);
     const int ry = kTall ? by + bh + 42 : ui::kTitleH + 143;
     c.fillSmoothCircle(kPad + S(4), ry, (int)((4 + 2 * k) * kS), ui::ERR);  // "recording"
     gUi.drawFitted(c, line, kPad + S(16), ry, ui::W - kPad - S(22), fBody(), ui::DIM, textdatum_t::middle_left);
-    button(c, kPad, kBtnY, ui::W - 2 * kPad, kBtnH, "หยุดจด", kStopCol, kStop, ui::TEXT, 2);
-    gUi.drawTitle(c, "กำลังจดบันทึก", true);
+    button(c, kPad, kBtnY, ui::W - 2 * kPad, kBtnH, uilang::tr(uilang::S::MeetStop), kStopCol, kStop, ui::TEXT, 2);
+    gUi.drawTitle(c, uilang::tr(uilang::S::MeetRecording), true);
     char t[12];
     mmss(t, sizeof(t), _st.seconds);
     gUi.drawFitted(c, t, ui::W - S(8), ui::kTitleH / 2, S(60), fBody(), ui::ERR, textdatum_t::middle_right);
@@ -965,8 +1053,8 @@ void LangScreen::drawPicker(LGFX_Sprite& c) {
         c.fillSmoothRoundRect(x + S(3), y + S(3), cw - S(6), chh - S(6), S(10),
                               _pressed == id ? ui::PANEL_HI : (sel ? 0x0A32 : kBox));
         if (sel) c.drawRoundRect(x + S(3), y + S(3), cw - S(6), chh - S(6), S(10), ui::ACCENT);
-        gUi.drawFitted(c, t[i].th, x + cw / 2, y + chh / 2, cw - S(10), fBody(), sel ? ui::ACCENT : ui::TEXT,
-                       textdatum_t::middle_center);
+        gUi.drawFitted(c, livelang::label(t[i].code), x + cw / 2, y + chh / 2, cw - S(10), fBody(),
+                       sel ? ui::ACCENT : ui::TEXT, textdatum_t::middle_center);
         addHit(x, y, cw, chh, id);
     }
     // the pages: ◀  2 / 3  ▶ (drawn triangles: the fonts have no arrows)
@@ -990,5 +1078,9 @@ void LangScreen::drawPicker(LGFX_Sprite& c) {
     gUi.drawFitted(c, pg, ui::W / 2, ncy, ui::W - 2 * bw - S(24), fBody(), ui::DIM, textdatum_t::middle_center);
     if (canPrev) addHit(0, ny - 2, bw + S(12), nh + 4, kPickPrev);
     if (canNext) addHit(ui::W - bw - S(12), ny - 2, bw + S(12), nh + 4, kPickNext);
-    gUi.drawTitle(c, _pickSlot == 0 ? "ภาษาของคุณ" : _pickSlot == 1 ? "ภาษาอีกฝ่าย" : "ภาษาที่เรียน", true);
+    gUi.drawTitle(c,
+                  _pickSlot == 0   ? uilang::tr(uilang::S::InterpMineLabel)
+                  : _pickSlot == 1 ? uilang::tr(uilang::S::InterpOtherLabel)
+                                   : uilang::tr(uilang::S::LessonLangLabel),
+                  true);
 }

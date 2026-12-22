@@ -41,6 +41,7 @@
 #include "../util/JsonAlloc.h"
 #include "../util/NoiseFloor.h"
 #include "../util/SpeechPacer.h"
+#include "../util/UiLang.h"
 #include "AgentTools.h"
 #include "Consolidation.h"
 #include "Scheduler.h"
@@ -106,9 +107,18 @@ public:
     /** T247: how to swap / stop the interpreter here - the screen, or the BOOT key on a board without touch. */
     const char* interpHowTo() const {
 #if defined(BOARD_ZHENGCHEN)  // T259: BOOT = swap, held = stop
-        return "กด BOOT = สลับ • กดค้าง = หยุด";
+        return uilang::pick("กด BOOT = สลับ • กดค้าง = หยุด", "BOOT = Swap • Hold = Stop",
+                            "按BOOT=切换 • 长按=停止", "BOOT=Đổi • Giữ=Dừng", "BOOT=Tukar • Tahan=Stop");
 #else
-        return _noTouch ? "กด BOOT = สลับ • กด 2 ครั้ง = หยุด" : "แตะจอ = สลับ • พูด \"หยุดแปล\" หรือเรียกชื่อ = ออก";
+        return _noTouch
+                   ? uilang::pick("กด BOOT = สลับ • กด 2 ครั้ง = หยุด", "BOOT = Swap • 2x = Stop",
+                                  "按BOOT=切换 • 连按2次=停止", "BOOT=Đổi • Bấm 2 lần=Dừng",
+                                  "BOOT=Tukar • Tekan 2x=Stop")
+                   : uilang::pick("แตะจอ = สลับ • พูด \"หยุดแปล\" หรือเรียกชื่อ = ออก",
+                                  "Tap = Swap • Say \"stop translating\" or name = Exit",
+                                  "点击=切换 • 说\"停止翻译\"或叫名字=退出",
+                                  "Chạm=Đổi • Nói \"dừng dịch\" hoặc gọi tên=Thoát",
+                                  "Ketuk=Tukar • Bilang \"berhenti menerjemahkan\"=Keluar");
 #endif
     }
     void setBattery(int percent, bool charging = false) {
@@ -493,6 +503,8 @@ private:
     bool _searchInSetup = false;     // the current/last setup offered googleSearch
     bool _vadTuningInSetup = false;  // ... and realtimeInputConfig.automaticActivityDetection
     bool _vadTuningRejected = false; // a model refused it: leave it out from now on (until reboot)
+    bool _langCodeInSetup = false;   // speechConfig.languageCode was sent in setup (Gemini 4 Live)
+    bool _langCodeRejected = false;  // a model refused languageCode: leave it out from now on (until reboot)
     search::Gate _search;            // Google Search grounding: suspect / confirmed quota (SearchGate.h)
 
     // Conversation

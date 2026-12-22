@@ -14,6 +14,7 @@
 #include "../audio/MusicLibrary.h"
 #include "../audio/RadioPlayer.h"
 #include "../audio/RadioStations.h"
+#include "../util/UiLang.h"
 #include "RadioScreen.h"
 
 #if defined(LCD_SQUARE_PANEL)  // (set by the board header RadioScreen.h pulls in)
@@ -314,18 +315,18 @@ void RadioScreen::watchDraw(LGFX_Sprite& c) {
     const int segY = kRow2CY - 11;
     c.fillRoundRect(kSegX, segY, 2 * kSegW, 22, 11, ui::PANEL);
     c.fillRoundRect(kSegX + (_music ? kSegW : 0), segY, kSegW, 22, 11, _music ? grad(0.85f) : grad(0.1f));
-    gUi.drawFitted(c, "วิทยุ", kSegX + kSegW / 2, kRow2CY, kSegW - 6, gUi.thai20(), _music ? ui::DIM : ui::BG,
-                   textdatum_t::middle_center);
-    gUi.drawFitted(c, "MP3", kSegX + kSegW + kSegW / 2, kRow2CY, kSegW - 6, gUi.thai20(), _music ? ui::BG : ui::DIM,
-                   textdatum_t::middle_center);
+    gUi.drawFitted(c, uilang::tr(uilang::S::RadioTab), kSegX + kSegW / 2, kRow2CY, kSegW - 6, gUi.thai20(),
+                   _music ? ui::DIM : ui::BG, textdatum_t::middle_center);
+    gUi.drawFitted(c, uilang::tr(uilang::S::MusicTab), kSegX + kSegW + kSegW / 2, kRow2CY, kSegW - 6, gUi.thai20(),
+                   _music ? ui::BG : ui::DIM, textdatum_t::middle_center);
     const AvatarState as = gUi.host() ? gUi.host()->uiState() : AVATAR_SLEEP;
     uint16_t aiBg = _pressed == kAi ? ui::PANEL_HI : ui::PANEL, aiFg = ui::TEXT;
     const char* aiText = nullptr;
     uint16_t aiCol = ui::DIM;
-    if (as == AVATAR_LISTENING) aiBg = grad(0.1f), aiFg = ui::BG, aiText = "AI กำลังฟัง...", aiCol = grad(0.1f);
-    else if (as == AVATAR_THINKING) aiBg = ui::WARN, aiFg = ui::BG, aiText = "AI กำลังคิด...", aiCol = ui::WARN;
-    else if (as == AVATAR_SPEAKING) aiBg = grad(0.9f), aiFg = ui::BG, aiText = "AI กำลังพูด...", aiCol = grad(0.9f);
-    else if (as == AVATAR_CONNECTING) aiText = "กำลังเรียก AI...", aiCol = ui::WARN;
+    if (as == AVATAR_LISTENING) aiBg = grad(0.1f), aiFg = ui::BG, aiText = uilang::tr(uilang::S::StateListening), aiCol = grad(0.1f);
+    else if (as == AVATAR_THINKING) aiBg = ui::WARN, aiFg = ui::BG, aiText = uilang::tr(uilang::S::StateThinking), aiCol = ui::WARN;
+    else if (as == AVATAR_SPEAKING) aiBg = grad(0.9f), aiFg = ui::BG, aiText = uilang::tr(uilang::S::StateSpeaking), aiCol = grad(0.9f);
+    else if (as == AVATAR_CONNECTING) aiText = uilang::tr(uilang::S::StateConnecting), aiCol = ui::WARN;
     c.fillCircle(218, kRow2CY, 14, aiBg);
     c.fillRoundRect(215, kRow2CY - 9, 7, 11, 3, aiFg);  // mic
     c.fillArc(218, kRow2CY - 2, 7, 6, 0, 180, aiFg);
@@ -421,7 +422,7 @@ void RadioScreen::watchDrawList(LGFX_Sprite& c) {
         RadioStation s;
         if (_music) {  // song name + its folder (else its number)
             if (!gMusic.get((size_t)i, s.name, sizeof(s.name), s.genre, sizeof(s.genre))) continue;
-            if (!s.genre[0]) snprintf(s.genre, sizeof(s.genre), "เพลงที่ %d", i + 1);
+            if (!s.genre[0]) snprintf(s.genre, sizeof(s.genre), "#%d", i + 1);
         } else if (!gStations.get((size_t)i, s)) {
             continue;
         }
@@ -441,9 +442,11 @@ void RadioScreen::watchDrawList(LGFX_Sprite& c) {
     }
     c.clearClipRect();
     if (!n) {
-        const char* empty = !_music ? "ยังไม่มีสถานี - เพิ่มได้ที่ Studio"
-                            : gMusic.available() ? "ไม่มีไฟล์ .mp3 ใน /music"
-                                                 : "ไม่มี SD card";
+        const char* empty = !_music ? uilang::pick("ยังไม่มีสถานี - เพิ่มได้ที่ Studio", "No stations - add in Studio",
+                                                   "暂无电台 - 请在 Studio 添加", "Chưa có đài - thêm trong Studio",
+                                                   "Belum ada stasiun - tambah di Studio")
+                            : gMusic.available() ? uilang::tr(uilang::S::MusicNeedFiles)
+                                                 : uilang::tr(uilang::S::NoSdCard);
         gUi.drawFitted(c, empty, ui::W / 2, 130, ui::W - 20, gUi.thai20(), ui::DIM, textdatum_t::middle_center);
     }
     // scroll bar (right edge)
@@ -462,10 +465,10 @@ void RadioScreen::watchDrawList(LGFX_Sprite& c) {
     chevronLeft(c, 12, 17, _pressed == kBack ? ui::DIM : ui::TEXT);
     c.fillRoundRect(kSegX, 6, 2 * kSegW, 22, 11, ui::PANEL);
     c.fillRoundRect(kSegX + (_music ? kSegW : 0), 6, kSegW, 22, 11, _music ? grad(0.85f) : grad(0.1f));
-    gUi.drawFitted(c, "วิทยุ", kSegX + kSegW / 2, 17, kSegW - 6, gUi.thai20(), _music ? ui::DIM : ui::BG,
-                   textdatum_t::middle_center);
-    gUi.drawFitted(c, "MP3", kSegX + kSegW + kSegW / 2, 17, kSegW - 6, gUi.thai20(), _music ? ui::BG : ui::DIM,
-                   textdatum_t::middle_center);
+    gUi.drawFitted(c, uilang::tr(uilang::S::RadioTab), kSegX + kSegW / 2, 17, kSegW - 6, gUi.thai20(),
+                   _music ? ui::DIM : ui::BG, textdatum_t::middle_center);
+    gUi.drawFitted(c, uilang::tr(uilang::S::MusicTab), kSegX + kSegW + kSegW / 2, 17, kSegW - 6, gUi.thai20(),
+                   _music ? ui::BG : ui::DIM, textdatum_t::middle_center);
     char num[8];
     snprintf(num, sizeof(num), "%d", n);
     c.setFont(&fonts::Font2);

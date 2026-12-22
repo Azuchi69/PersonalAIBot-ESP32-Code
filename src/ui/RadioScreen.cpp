@@ -12,6 +12,7 @@
 #include "../audio/MusicLibrary.h"
 #include "../audio/RadioPlayer.h"
 #include "../audio/RadioStations.h"
+#include "../util/UiLang.h"
 
 RadioScreen gRadioUi;
 
@@ -176,26 +177,34 @@ const char* RadioScreen::nowPlaying(char* name, size_t nameCap, char* line2, siz
         else if (_current >= 0 && gStations.get((size_t)_current, s)) snprintf(name, nameCap, "%s", s.name);
         if (st != RadioPlayer::State::Error) title[0] = '\0';
     }
-    if (_music && st != RadioPlayer::State::Error && count() > 0) {  // "artist · เพลง 3/42"
-        snprintf(line2, line2Cap, "%s%sเพลง %d/%d", title, title[0] ? " · " : "", _current + 1, count());
+    if (_music && st != RadioPlayer::State::Error && count() > 0) {
+        char trk[48];
+        snprintf(trk, sizeof(trk), uilang::tr(uilang::S::MusicTrackFmt), _current + 1, count());
+        snprintf(line2, line2Cap, "%s%s%s", title, title[0] ? " · " : "", trk);
     } else {
         snprintf(line2, line2Cap, "%s", title);
     }
     line2Col = ui::DIM;
     const char* l2 = nullptr;
-    if (mine && st == RadioPlayer::State::Connecting) l2 = _music ? "กำลังเปิดเพลง..." : "กำลังเชื่อมต่อ...";
-    else if (!active && st == RadioPlayer::State::Error) {
-        snprintf(line2, line2Cap, "เปิดไม่ได้ (%s)", gRadio.lastError());
+    if (mine && st == RadioPlayer::State::Connecting) {
+        l2 = _music ? uilang::tr(uilang::S::MusicOpening) : uilang::tr(uilang::S::RadioConnecting);
+    } else if (!active && st == RadioPlayer::State::Error) {
+        snprintf(line2, line2Cap, uilang::tr(uilang::S::RadioOpenErrFmt), gRadio.lastError());
         line2Col = ui::ERR;
     } else if (!mine && _music) {
-        if (!count()) l2 = gMusic.available() ? "ใส่ไฟล์ .mp3 ไว้ในโฟลเดอร์ music" : "ใส่ SD card ที่มีโฟลเดอร์ music";
-        else if (active) l2 = "วิทยุเล่นอยู่ - แตะเพลงเพื่อสลับมาฟังเพลง";
+        if (!count()) {
+            l2 = gMusic.available() ? uilang::tr(uilang::S::MusicNeedFiles) : uilang::tr(uilang::S::MusicNeedSd);
+        } else if (active) {
+            l2 = uilang::tr(uilang::S::MusicSwitchFromRadio);
+        }
     } else if (!mine) {
-        l2 = active ? "เพลงจาก SD เล่นอยู่ - แตะสถานีเพื่อสลับ"
-                    : (UiManager::kSquarePanel ? "หยุดอยู่ - แตะปุ่มเล่นเพื่อฟัง" :"หยุดอยู่ - แตะสถานีด้านล่างเพื่อฟัง");
+        l2 = active ? uilang::tr(uilang::S::RadioSwitchFromMusic)
+                    : (UiManager::kSquarePanel ? uilang::tr(uilang::S::RadioStoppedWatch)
+                                               : uilang::tr(uilang::S::RadioStoppedTap));
     }
     if (l2) snprintf(line2, line2Cap, "%s", l2);
-    const char* none = _music ? (gMusic.available() ? "ยังไม่มีเพลงใน SD card" : "ไม่มี SD card") : "ยังไม่ได้เลือกสถานี";
+    const char* none = _music ? (gMusic.available() ? uilang::tr(uilang::S::MusicNoneOnSd) : uilang::tr(uilang::S::NoSdCard))
+                              : uilang::tr(uilang::S::RadioNoStation);
     return name[0] ? name : none;
 }
 
@@ -334,8 +343,8 @@ void RadioScreen::draw(LGFX_Sprite& c) {
         const int hit = t ? kTabMusic : kTabRadio;
         c.fillRoundRect(x, 4, kTabW, 22, 6, on ? ui::ACCENT : (_pressed == hit ? ui::PANEL_HI : ui::BG));
         if (!on) c.drawRoundRect(x, 4, kTabW, 22, 6, ui::LINE);
-        gUi.drawFitted(c, t ? "MP3" : "วิทยุ", x + kTabW / 2, 15, kTabW - 6, gUi.thai20(), on ? ui::BG : ui::DIM,
-                       textdatum_t::middle_center);
+        gUi.drawFitted(c, t ? uilang::tr(uilang::S::MusicTab) : uilang::tr(uilang::S::RadioTab), x + kTabW / 2, 15,
+                       kTabW - 6, gUi.thai20(), on ? ui::BG : ui::DIM, textdatum_t::middle_center);
     }
     const time_t t = time(nullptr);
     if (t > 1700000000 && !UiManager::kSquarePanel) {  // (no room for the time on 240 px)
@@ -363,8 +372,8 @@ void RadioScreen::draw(LGFX_Sprite& c) {
     const int ix = kCloseX + 13, iy = 15;  // power icon: open ring + bar
     c.fillArc(ix, iy, 7, 5, 300, 600, ui::TEXT);  // gap at the top (270 deg)
     c.fillRect(ix - 1, iy - 9, 3, 9, ui::TEXT);
-    gUi.drawFitted(c, "ปิด", kCloseX + (kCloseW + 24) / 2, 15, kCloseW - 26, gUi.thai20(), ui::TEXT,
-                   textdatum_t::middle_center);
+    gUi.drawFitted(c, uilang::tr(uilang::S::RadioOffBtn), kCloseX + (kCloseW + 24) / 2, 15, kCloseW - 26, gUi.thai20(),
+                   ui::TEXT, textdatum_t::middle_center);
 
     // ---- now playing (tap = assistant) ----
     c.fillRoundRect(6, kPanelY, ui::W - 12, kPanelH, 10, _pressed == kPanel ? ui::PANEL_HI : ui::PANEL);
@@ -379,12 +388,12 @@ void RadioScreen::draw(LGFX_Sprite& c) {
     gUi.drawFitted(c, name, 76, kPanelY + 20, ui::W - 90, gUi.thai26(), ui::TEXT);
     if (line2[0]) gUi.drawFitted(c, line2, 76, kPanelY + 48, ui::W - 90, gUi.thai20(), line2Col);
     const AvatarState as = gUi.host() ? gUi.host()->uiState() : AVATAR_SLEEP;
-    const char* hint = "แตะตรงนี้เพื่อคุยกับ AI";
+    const char* hint = uilang::tr(uilang::S::RadioTapAiHint);
     uint16_t hintCol = ui::DIM;
-    if (as == AVATAR_LISTENING) hint = "AI กำลังฟัง...", hintCol = ui::ACCENT;
-    else if (as == AVATAR_THINKING) hint = "AI กำลังคิด...", hintCol = ui::WARN;
-    else if (as == AVATAR_SPEAKING) hint = "AI กำลังพูด...", hintCol = ui::OK;
-    else if (as == AVATAR_CONNECTING) hint = "กำลังเรียก AI...", hintCol = ui::WARN;
+    if (as == AVATAR_LISTENING) hint = uilang::tr(uilang::S::StateListening), hintCol = ui::ACCENT;
+    else if (as == AVATAR_THINKING) hint = uilang::tr(uilang::S::StateThinking), hintCol = ui::WARN;
+    else if (as == AVATAR_SPEAKING) hint = uilang::tr(uilang::S::StateSpeaking), hintCol = ui::OK;
+    else if (as == AVATAR_CONNECTING) hint = uilang::tr(uilang::S::StateConnecting), hintCol = ui::WARN;
     gUi.drawFitted(c, hint, 76, kPanelY + 72, ui::W - 90, gUi.thai20(), hintCol);
 
     // ---- station / song chips ----
@@ -396,7 +405,7 @@ void RadioScreen::draw(LGFX_Sprite& c) {
         RadioStation s;
         if (_music) {  // song name + its folder (else its number)
             if (!gMusic.get((size_t)i, s.name, sizeof(s.name), s.genre, sizeof(s.genre))) continue;
-            if (!s.genre[0]) snprintf(s.genre, sizeof(s.genre), "เพลงที่ %d", i + 1);
+            if (!s.genre[0]) snprintf(s.genre, sizeof(s.genre), "#%d", i + 1);
         } else if (!gStations.get((size_t)i, s)) {
             continue;
         }
@@ -410,9 +419,13 @@ void RadioScreen::draw(LGFX_Sprite& c) {
     }
     c.clearClipRect();
     if (!n) {
-        const char* empty = !_music ? "ยังไม่มีสถานี - เพิ่มได้ที่ ESP32-AI Studio"
-                            : gMusic.available() ? "ไม่มีไฟล์ .mp3 ใน /music ของ SD card"
-                                                 : "ไม่มี SD card";
+        const char* empty = !_music ? uilang::pick("ยังไม่มีสถานี - เพิ่มได้ที่ ESP32-AI Studio",
+                                                   "No stations - add in ESP32-AI Studio",
+                                                   "暂无电台 - 请在 Studio 添加",
+                                                   "Chưa có đài - thêm trong Studio",
+                                                   "Belum ada stasiun - tambah di Studio")
+                            : gMusic.available() ? uilang::tr(uilang::S::MusicNeedFiles)
+                                                 : uilang::tr(uilang::S::NoSdCard);
         gUi.drawFitted(c, empty, ui::W / 2, kChipY + 23, ui::W - 20, gUi.thai20(), ui::DIM, textdatum_t::middle_center);
     }
 
@@ -440,6 +453,7 @@ void RadioScreen::draw(LGFX_Sprite& c) {
     c.setTextColor(ui::TEXT);
     c.setTextDatum(textdatum_t::middle_center);
     c.drawString(vol, ui::W / 2, kCtrlY + kCtrlH / 2 - 6);
-    gUi.drawFitted(c, "เสียง", ui::W / 2, kCtrlY + kCtrlH - 10, kCtlW, gUi.thai20(), ui::DIM, textdatum_t::middle_center);
+    gUi.drawFitted(c, uilang::pick("เสียง", "Vol", "音量", "Âm lượng", "Vol"), ui::W / 2, kCtrlY + kCtrlH - 10, kCtlW,
+                   gUi.thai20(), ui::DIM, textdatum_t::middle_center);
 #endif
 }

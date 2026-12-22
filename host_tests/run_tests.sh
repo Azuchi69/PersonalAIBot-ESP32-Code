@@ -31,6 +31,7 @@ mkdir -p "$OUT"
     "$ROOT/host_tests/test_tuya.cpp" \
     "$ROOT/src/system/SdBoot.cpp" \
     "$ROOT/src/util/Base64.cpp" \
+    "$ROOT/src/util/UiLang.cpp" \
     "$ROOT/src/memory/TextFeatures.cpp" \
     "$ROOT/src/memory/MemoryStore.cpp" \
     "$ROOT/src/memory/EpisodicLog.cpp" \

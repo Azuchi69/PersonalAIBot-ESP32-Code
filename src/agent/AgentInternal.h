@@ -33,6 +33,7 @@
 #include "../util/JsonAlloc.h"
 #include "../util/TimeFmt.h"
 #include "../util/TranscriptClean.h"
+#include "../util/UiLang.h"
 #include "../util/Utf8.h"
 #include "Personas.h"
 #include "WebTools.h"

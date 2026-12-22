@@ -198,7 +198,8 @@ void AgentController::applySettings(bool initial) {
     const bool sessionChanged = strcmp(n.voice, _cfg.voice) || n.personality != _cfg.personality ||
                                 n.gender != _cfg.gender || strcmp(n.agentName, _cfg.agentName) ||
                                 strcmp(n.userName, _cfg.userName) || n.model != _cfg.model ||
-                                n.thinking != _cfg.thinking || n.language != _cfg.language || n.googleSearch != _cfg.googleSearch ||
+                                n.thinking != _cfg.thinking || n.language != _cfg.language ||
+                                n.uiLanguage != _cfg.uiLanguage || n.googleSearch != _cfg.googleSearch ||
                                 n.financeTools != _cfg.financeTools || n.waterTools != _cfg.waterTools ||
                                 n.wakeWord != _cfg.wakeWord;  // the prompt names the wake word
 
@@ -235,9 +236,19 @@ void AgentController::applySettings(bool initial) {
         _text.setApiKey(n.apiKey);
         if (!_configOk) {
             Serial.println("[Agent] Not configured yet: set Wi-Fi and API key in the settings menu");
-            _face->setSystemText(_noTouch ? "ยังไม่ได้ตั้งค่า ต่อ USB แล้วใส่ Wi-Fi และ API Key ด้วย Studio หรือแอปแฟลช"
-                                          : "ยังไม่ได้ตั้งค่า แตะไอคอนเฟืองมุมขวาบน เพื่อใส่ Wi-Fi และ API Key",
-                                 0);
+            _face->setSystemText(
+                _noTouch
+                    ? uilang::pick("ยังไม่ได้ตั้งค่า ต่อ USB แล้วใส่ Wi-Fi และ API Key ด้วย Studio หรือแอปแฟลช",
+                                   "Not configured. Connect USB and set Wi-Fi & API Key via Studio or Flasher",
+                                   "尚未配置，请连接USB使用Studio或刷机工具设置Wi-Fi与API密钥",
+                                   "Chưa cài đặt. Nối USB để cài Wi-Fi & API Key bằng Studio/Flasher",
+                                   "Belum diatur. Hubungkan USB lalu atur Wi-Fi & API Key via Studio/Flasher")
+                    : uilang::pick("ยังไม่ได้ตั้งค่า แตะไอคอนเฟืองมุมขวาบน เพื่อใส่ Wi-Fi และ API Key",
+                                   "Not configured. Tap the gear icon (top-right) to set Wi-Fi & API Key",
+                                   "尚未配置，请点击右上角齿轮图标设置Wi-Fi与API密钥",
+                                   "Chưa cài đặt. Chạm biểu tượng bánh răng góc phải để cài Wi-Fi & API Key",
+                                   "Belum diatur. Ketuk ikon gir kanan atas untuk atur Wi-Fi & API Key"),
+                0);
         }
         return;
     }
@@ -264,7 +275,9 @@ void AgentController::applySettings(bool initial) {
         _resumeHandle = "";
     }
     if (_configOk && (wifiChanged || keyChanged)) _face->setSystemText("", 1);
-    _face->setHint("บันทึกการตั้งค่าแล้ว", 1200);
+    _face->setHint(uilang::pick("บันทึกการตั้งค่าแล้ว", "Settings saved", "设置已保存", "Đã lưu cài đặt",
+                                "Pengaturan disimpan"),
+                   1200);
 }
 
 // ============================================================
@@ -384,22 +397,26 @@ void AgentController::handleCommands() {
                         _liveVoiced = 0;
                         _liveVoiceAt = 0;
                         _overVotes = _overPreN = 0;
-                        char buf[200];
-                        snprintf(buf, sizeof(buf), "แปล: %s → %s • %s", livelang::label(_liveFrom),
-                                 livelang::label(_liveTarget), interpHowTo());
+                        char buf[220];
+                        snprintf(buf, sizeof(buf), "%s: %s → %s • %s",
+                                 uilang::pick("แปล", "Translate", "翻译", "Dịch", "Terjemah"),
+                                 livelang::label(_liveFrom), livelang::label(_liveTarget), interpHowTo());
                         _face->setSystemText(buf, 0);
                         Serial.printf("[Live] interpreter swapped: %s -> %s\n", _liveFrom, _liveTarget);
                     } else if (_liveMode == LiveMode::Drill) {  // T214: the drill's next sentence
                         drillSkip();
                     } else if (!_liveStopPending) {
                         _liveStopPending = true;
-                        snprintf(_liveStopWhy, sizeof(_liveStopWhy), "แตะจอ");
+                        snprintf(_liveStopWhy, sizeof(_liveStopWhy), "%s",
+                                 uilang::pick("แตะจอ", "Screen tapped", "点击屏幕", "Chạm màn hình", "Layar diketuk"));
                     }
                     break;
                 }
                 if (_ringing) {
                     _ringing = false;
-                    _face->setHint("ปิดเสียงแจ้งเตือนแล้ว", 1500);
+                    _face->setHint(uilang::pick("ปิดเสียงแจ้งเตือนแล้ว", "Alarm silenced", "已关闭提醒音",
+                                                "Đã tắt chuông nhắc", "Alarm dimatikan"),
+                                   1500);
                 } else if (_sleeping) {
                     wake(false);
                 } else if (_holdUntil || _fatalError) {
@@ -409,7 +426,9 @@ void AgentController::handleCommands() {
                     _dropAudio = true;
                     _dropSince = millis();
                     flushAgentTurn(true);
-                    _face->setHint("หยุดพูดแล้ว", 1500);
+                    _face->setHint(uilang::pick("หยุดพูดแล้ว", "Stopped speaking", "已停止说话", "Đã dừng nói",
+                                                "Berhenti bicara"),
+                                   1500);
                 } else {
                     // the mic has its own button now: a tap on the face just makes the eyes react
                     _face->setExpression(Emotion::Happy, 1500);
@@ -445,22 +464,30 @@ void AgentController::handleCommands() {
             case CMD_LIVE_STOP:  // T212: console `live stop`
                 if (liveActive() && !_liveStopPending) {
                     _liveStopPending = true;
-                    snprintf(_liveStopWhy, sizeof(_liveStopWhy), "สั่งจากคอนโซล");
+                    snprintf(_liveStopWhy, sizeof(_liveStopWhy), "%s",
+                             uilang::pick("สั่งจากคอนโซล", "Console stop", "控制台停止", "Lệnh từ console",
+                                          "Perintah konsol"));
                 }
                 _livePending = LiveMode::Off;
                 break;
             case CMD_NEW_SESSION:
-                startFreshSession("เริ่มบทสนทนาใหม่ ความจำยังอยู่ครบ");
+                startFreshSession(uilang::pick("เริ่มบทสนทนาใหม่ ความจำยังอยู่ครบ", "New chat started (memory kept)",
+                                               "已开始新对话（记忆保留）", "Bắt đầu cuộc trò chuyện mới (giữ bộ nhớ)",
+                                               "Obrolan baru dimulai (memori tetap)"));
                 break;
             case CMD_CLEAR_MEMORY:
                 for (int i = 0; i < 100 && !_sink.idle(); i++) vTaskDelay(pdMS_TO_TICKS(20));
                 _memory.clearAll();
-                _face->setHint("ล้างความจำแล้ว", 2000);
+                _face->setHint(uilang::pick("ล้างความจำแล้ว", "Memory cleared", "已清除记忆", "Đã xóa bộ nhớ",
+                                            "Memori dihapus"),
+                               2000);
                 break;
             case CMD_CLEAR_HISTORY:
                 for (int i = 0; i < 100 && !_sink.idle(); i++) vTaskDelay(pdMS_TO_TICKS(20));
                 _episodes.clearAll();
-                _face->setHint("ล้างประวัติแล้ว", 2000);
+                _face->setHint(uilang::pick("ล้างประวัติแล้ว", "History cleared", "已清除历史记录", "Đã xóa lịch sử",
+                                            "Riwayat dihapus"),
+                               2000);
                 break;
             case CMD_SLEEP:
                 enterSleep();
@@ -491,7 +518,11 @@ void AgentController::handleCommands() {
                 if (!_search.available(monoSec(), nowEpoch())) {
                     if (_search.reset()) saveSearchState(0, 0);
                     Serial.println("[Agent] Google Search offered again - fresh session");
-                    if (_gemini.started()) startFreshSession("ลองเปิด Google Search อีกครั้ง");
+                    if (_gemini.started()) {
+                        startFreshSession(uilang::pick("ลองเปิด Google Search อีกครั้ง", "Retrying Google Search",
+                                                       "重新尝试开启 Google 搜索", "Thử bật lại Google Search",
+                                                       "Mencoba Google Search lagi"));
+                    }
                 }
                 break;
             case CMD_POWER_SAVE:  // console "powersave": sleep now and show the clock
@@ -500,7 +531,9 @@ void AgentController::handleCommands() {
                 break;
             case CMD_RESTART:
                 Serial.println("[Agent] Restarting: closing the Live session and flushing memory");
-                _face->setSystemText("กำลังรีสตาร์ท...", 0);
+                _face->setSystemText(uilang::pick("กำลังรีสตาร์ท...", "Restarting...", "正在重启...",
+                                                  "Đang khởi động lại...", "Memulai ulang..."),
+                                     0);
                 flushUserTurn();
                 flushAgentTurn(false);
                 if (_gemini.started()) _gemini.stop();  // clean close: no session left on the server

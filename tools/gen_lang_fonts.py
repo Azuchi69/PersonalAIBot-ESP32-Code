@@ -68,12 +68,22 @@ LATIN_EXT = rng(
     (0x1EA0, 0x1EF9),                    # Vietnamese
     (0x0401, 0x0401), (0x0404, 0x0407), (0x0410, 0x044F), (0x0451, 0x0451), (0x0454, 0x0457), (0x0490, 0x0491),
 )                                        # Cyrillic: Russian, Ukrainian
+# Compact Vietnamese + Latin-1 accent subset (134 glyphs) for P4 (tight flash) and OLED minis (0-RAM U8g2)
+VI_EXT = rng(
+    (0x00C0, 0x00C3), (0x00C8, 0x00CA), (0x00CC, 0x00CD), (0x00D2, 0x00D5), (0x00D9, 0x00DA), (0x00DD, 0x00DD),
+    (0x00E0, 0x00E3), (0x00E8, 0x00EA), (0x00EC, 0x00ED), (0x00F2, 0x00F5), (0x00F9, 0x00FA), (0x00FD, 0x00FD),
+    (0x0102, 0x0103), (0x0110, 0x0111), (0x0128, 0x0129), (0x0168, 0x0169),
+    (0x01A0, 0x01A1), (0x01AF, 0x01B0),
+    (0x1EA0, 0x1EF9),
+)
 CJK_COMMON = rng((0x3000, 0x303F), (0xFF01, 0xFF5E), (0xFFE0, 0xFFE6))
 SETS = {
     "CjkCn16": ("lgfx_efont_cn.c", "lgfx_efont_cn_16", lambda: codec_rows("gb2312", 0xB0, 0xD7) + CJK_COMMON),
     "CjkKr16": ("lgfx_efont_kr.c", "lgfx_efont_kr_16",
                 lambda: codec_rows("euc_kr", 0xB0, 0xC8) + rng((0x3131, 0x318E)) + CJK_COMMON),
 }
+SET_CN12 = ("lgfx_efont_cn.c", "lgfx_efont_cn_12", lambda: codec_rows("gb2312", 0xB0, 0xD7) + CJK_COMMON)
+SET_CN14 = ("lgfx_efont_cn.c", "lgfx_efont_cn_14", lambda: codec_rows("gb2312", 0xB0, 0xD7) + CJK_COMMON)
 
 _SIMPLE = {"n": 10, "r": 13, "t": 9, "a": 7, "b": 8, "f": 12, "v": 11, "\\": 92, '"': 34, "'": 39, "?": 63}
 
@@ -254,6 +264,189 @@ def preview(fonts, path):
     img.resize((img.width * 2, img.height * 2), Image.NEAREST).save(path)
 
 
+def build_u8g2_1bit(ttf_path, px_size, codepoints, threshold=110):
+    """Render a 1-bit U8g2 font (0 bytes RAM on ESP32) from a TrueType font, verified by decode_glyph."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    font = ImageFont.truetype(ttf_path, px_size)
+    ascent, descent = font.getmetrics()
+    # Render each codepoint, trim empty border, extract (code, w, h, ox, oy, adv, flat_bits)
+    rendered = []
+    for cp in sorted(set(codepoints)):
+        ch = chr(cp)
+        bbox = font.getbbox(ch, anchor="ls")
+        adv = max(1, int(round(font.getlength(ch))))
+        if not bbox:
+            continue
+        x0, y0, x1, y1 = bbox
+        gw, gh = x1 - x0, y1 - y0
+        if gw <= 0 or gh <= 0:
+            continue
+        img = Image.new("L", (gw + 4, gh + 4), 0)
+        draw = ImageDraw.Draw(img)
+        draw.text((2 - x0, 2 - y0), ch, fill=255, font=font, anchor="ls")
+        # Threshold and tighten bounding box
+        px = img.load()
+        bits_rows = []
+        rmin, rmax, cmin, cmax = img.height, -1, img.width, -1
+        for r in range(img.height):
+            for c in range(img.width):
+                if px[c, r] >= threshold:
+                    rmin, rmax = min(rmin, r), max(rmax, r)
+                    cmin, cmax = min(cmin, c), max(cmax, c)
+        if rmax < rmin:
+            continue
+        w = cmax - cmin + 1
+        h = rmax - rmin + 1
+        ox = x0 - 2 + cmin
+        # U8g2 oy: distance from baseline UP to the BOTTOM of the glyph box (positive = above baseline, negative = below)
+        # In anchor="ls", baseline is at y = 2 - y0. Bottom pixel row is rmax, so bottom edge is at rmax + 1.
+        # Thus oy = (2 - y0) - (rmax + 1) = 1 - y0 - rmax.
+        oy = (2 - y0) - (rmax + 1)
+        flat = [1 if px[cmin + c, rmin + r] >= threshold else 0 for r in range(h) for c in range(w)]
+        rendered.append((cp, w, h, ox, oy, adv, flat))
+
+    # Bit-width sizing
+    def u_bits(v):
+        return max(1, v.bit_length())
+
+    def s_bits(v):
+        # signed range in U8g2: -(2^(n-1)) .. +(2^(n-1)-1)
+        n = 2
+        while v < -(1 << (n - 1)) or v > (1 << (n - 1)) - 1:
+            n += 1
+        return n
+
+    b_w = max(u_bits(g[1]) for g in rendered)
+    b_h = max(u_bits(g[2]) for g in rendered)
+    b_x = max(s_bits(g[3]) for g in rendered)
+    b_y = max(s_bits(g[4]) for g in rendered)
+    b_dx = max(s_bits(g[5]) for g in rendered)
+    b_0, b_1 = 4, 4  # 0..15 run lengths per RLE pair (compact and fast)
+
+    class BitWriter:
+        def __init__(self):
+            self.buf = bytearray()
+            self.cur = 0
+            self.nb = 0
+
+        def u(self, val, n):
+            for i in range(n):
+                if (val >> i) & 1:
+                    self.cur |= (1 << self.nb)
+                self.nb += 1
+                if self.nb == 8:
+                    self.buf.append(self.cur)
+                    self.cur = 0
+                    self.nb = 0
+
+        def s(self, val, n):
+            self.u(val + (1 << (n - 1)), n)
+
+        def finish(self):
+            if self.nb:
+                self.buf.append(self.cur)
+            return bytes(self.buf)
+
+    def encode_payload(w, h, ox, oy, adv, flat):
+        bw = BitWriter()
+        bw.u(w, b_w)
+        bw.u(h, b_h)
+        bw.s(ox, b_x)
+        bw.s(oy, b_y)
+        bw.s(adv, b_dx)
+        max0, max1 = (1 << b_0) - 1, (1 << b_1) - 1
+        i, total = 0, len(flat)
+        while i < total:
+            z = 0
+            while i < total and flat[i] == 0 and z < max0:
+                z += 1
+                i += 1
+            o = 0
+            while i < total and flat[i] == 1 and o < max1:
+                o += 1
+                i += 1
+            bw.u(z, b_0)
+            bw.u(o, b_1)
+            bw.u(0, 1)  # no repeat
+        return bw.finish()
+
+    low_recs = bytearray()
+    high_recs = []
+    for cp, w, h, ox, oy, adv, flat in rendered:
+        payload = encode_payload(w, h, ox, oy, adv, flat)
+        if cp <= 255:
+            rec_size = 2 + len(payload)
+            if rec_size > 255:
+                raise SystemExit(f"U+00{cp:02X}: glyph record too large ({rec_size})")
+            low_recs += bytes([cp, rec_size]) + payload
+        else:
+            rec_size = 3 + len(payload)
+            if rec_size > 255:
+                raise SystemExit(f"U+{cp:04X}: glyph record too large ({rec_size})")
+            high_recs.append((cp, bytes([cp >> 8, cp & 0xFF, rec_size]) + payload))
+    low_recs += b"\x00\x00"  # end of <= 255 section
+
+    lut_offset = len(low_recs)
+    blocks = [high_recs[i:i + BLOCK] for i in range(0, len(high_recs), BLOCK)]
+    table, data = bytearray(), bytearray()
+    start, prev = 4 * (len(blocks) + 1), 0
+    for blk in blocks:
+        table += struct.pack(">HH", start - prev, blk[-1][0])
+        prev = start
+        for _, rec in blk:
+            data += rec
+            start += len(rec)
+    table += struct.pack(">HH", start - prev, 0xFFFF)
+
+    max_w = max(g[1] for g in rendered)
+    max_h = ascent + descent
+    y_off = -descent
+    hdr = struct.pack(
+        ">BBBBBBBBBbbbbbbbbHHH",
+        min(255, len(rendered)),  # glyph_cnt
+        0,                        # bbx_mode
+        b_0, b_1, b_w, b_h, b_x, b_y, b_dx,
+        min(127, max_w), min(127, max_h), 0, max(-128, y_off),
+        min(127, ascent), max(-128, -descent), min(127, ascent), max(-128, -descent),
+        0, 0, lut_offset,
+    )
+    out = hdr + bytes(low_recs) + bytes(table) + bytes(data) + b"\x00\x00\x00\x00"
+
+    # Self-verify every glyph > 255 AND <= 255
+    for cp, w, h, ox, oy, adv, flat in rendered:
+        if cp <= 255:
+            p = 23
+            pos = None
+            while out[p + 1]:
+                if out[p] == cp:
+                    pos = p + 2
+                    break
+                p += out[p + 1]
+            if pos is None:
+                raise SystemExit(f"verify failed: U+{cp:04X} not found in <=255 table")
+            b = Bits(out, pos)
+            dw, dh = b.u(out[4]), b.u(out[5])
+            dx, dy, dadv = b.s(out[6]), b.s(out[7]), b.s(out[8])
+            px = []
+            while len(px) < dw * dh:
+                zeros, ones = b.u(out[2]), b.u(out[3])
+                while True:
+                    px += [0] * zeros + [1] * ones
+                    if not b.u(1):
+                        break
+            if (dw, dh, dx, dy, dadv, px[:dw * dh]) != (w, h, ox, oy, adv, flat):
+                raise SystemExit(f"verify mismatch on U+{cp:04X}")
+        else:
+            dec = decode_glyph(out, cp)
+            if not dec:
+                raise SystemExit(f"verify failed: U+{cp:04X} not found")
+            dw, dh, dx, dy, dadv, rows = dec
+            if (dw, dh, dx, dy, dadv, [bit for r in rows for bit in r]) != (w, h, ox, oy, adv, flat):
+                raise SystemExit(f"verify mismatch on U+{cp:04X}")
+    return out, len(rendered)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(ROOT, "src", "display", "fonts"))
@@ -261,8 +454,36 @@ def main():
     ap.add_argument("--noto", default=NOTO, help="Noto Sans Bold TTF")
     ap.add_argument("--latin-sizes", default="15,18",
                     help="Noto Sans px sizes: 15 / 18 have the x-height of the UI fonts, TH SarabunPSK Bold 24 / 28 (8 / 10 px)")
+    ap.add_argument("--p4", action="store_true", help="Generate compact P4 fonts (CjkCn16 + LangVi18 + LangVi24)")
+    ap.add_argument("--oled", action="store_true", help="Generate 0-RAM OLED mini fonts (CjkCn12 + LangVi14 U8g2)")
     ap.add_argument("--preview")
     args = ap.parse_args()
+
+    if args.p4:
+        p4_out = os.path.join(ROOT, "firmware-p4", "src", "display", "fonts")
+        for size in (18, 24):
+            vi_data, vi_cnt = build_u8g2_1bit(args.noto, size, VI_EXT, threshold=110)
+            name = f"LangVi{size}"
+            write_c(vi_data, name, p4_out, f"U8g2 1-bit font, {vi_cnt} Vietnamese/Latin-1 glyphs (Noto Sans Bold {size} px, 0 RAM)")
+            print(f"[P4] {name}: {vi_cnt} glyphs, {len(vi_data):,} bytes (Noto Sans Bold {size} px, U8g2 1-bit)")
+        src, array, wanted = SET_CN14
+        font = read_c_array(os.path.join(args.efont, src), array)
+        out, kept, asked = subset(font, wanted())
+        write_c(out, "CjkCn14", p4_out, f"U8g2 font, {kept} glyphs: a subset of LovyanGFX's {array} (/efont/, 14 px, 1 bit)")
+        print(f"[P4] CjkCn14: {kept}/{asked} glyphs, {len(out):,} bytes")
+        return
+
+    if args.oled:
+        src, array, wanted = SET_CN12
+        font = read_c_array(os.path.join(args.efont, src), array)
+        cn12, kept, asked = subset(font, wanted())
+        vi14, vi_cnt = build_u8g2_1bit(args.noto, 14, VI_EXT, threshold=110)
+        for board_dir in ("firmware-s3-mini", "firmware-c3-mini"):
+            o_dir = os.path.join(ROOT, board_dir, "src", "display", "fonts")
+            write_c(cn12, "CjkCn12", o_dir, f"U8g2 font, {kept} glyphs: a subset of LovyanGFX's {array} (/efont/, 12 px, 1 bit)")
+            write_c(vi14, "LangVi14", o_dir, f"U8g2 1-bit font, {vi_cnt} Vietnamese/Latin-1 glyphs (Noto Sans Bold 14 px, 0 RAM)")
+            print(f"[{board_dir}] CjkCn12: {kept}/{asked} ({len(cn12):,} B), LangVi14: {vi_cnt} ({len(vi14):,} B)")
+        return
 
     chars = "".join(chr(c) for c in sorted(set(LATIN_EXT)))
     for size in (int(s) for s in args.latin_sizes.split(",")):

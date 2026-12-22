@@ -16,7 +16,9 @@
 #include "../audio/WakeWordCatalog.h"
 #include "../util/Base64.h"
 #include "../util/JsonFile.h"
+#include "../util/ScriptFont.h"
 #include "../util/SetupFile.h"
+#include "../util/UiLang.h"
 #include "AppConfig.h"
 #include "SecretBox.h"
 
@@ -187,25 +189,30 @@ const char* liveModelId(uint8_t m) { return kLiveIds[m < (uint8_t)LiveModel::Cou
 const char* liveModelLabel(uint8_t m) { return kLiveLabels[m < (uint8_t)LiveModel::Count ? m : 0]; }
 const char* textModelId(uint8_t m) { return kTextIds[m < 2 ? m : 0]; }
 const char* thinkingLevelId(uint8_t l) { return kThinking[l < 3 ? l : 0]; }
-static const char* const kLangIds[] = {"th", "en", "auto"};
-static const char* const kLangLabels[] = {"ไทย (ล็อก)", "English (ล็อก)", "ตามภาษาที่ผู้ใช้พูด"};
-static const char* const kClockThemeLabels[] = {"ดิจิทัล + สภาพอากาศ", "สมาร์ทวอช วงแหวน", "ฟลิปการ์ด ไซเบอร์",
-                                                "คลาสสิก มินิมอล", "อนาล็อก เข็มนาฬิกา", "ตัวเลขใหญ่ ตั้งโต๊ะ",
-                                                "ดวงอาทิตย์ & ดวงจันทร์"};
-static const char* const kBatteryModeLabels[] = {"อัตโนมัติ (USB / แบต)", "แสดง % แบตเสมอ", "แสดง USB เสมอ"};
-const char* aiLanguageId(uint8_t l) { return kLangIds[l < (uint8_t)AiLanguage::Count ? l : 0]; }
-const char* aiLanguageLabel(uint8_t l) { return kLangLabels[l < (uint8_t)AiLanguage::Count ? l : 0]; }
+const char* aiLanguageId(uint8_t l) { return uilang::aiId(l); }
+const char* aiLanguageLabel(uint8_t l) { return uilang::aiLabel(l); }
+const char* uiLanguageId(uint8_t l) { return uilang::id(l); }
+const char* uiLanguageLabel(uint8_t l) { return uilang::nativeName(l); }
 // T136: neon colours that read well in a dark room (the screen is dimmed in power save)
-static const char* const kClockColorLabels[] = {"ฟ้านีออน", "เขียวนีออน", "ชมพูนีออน", "ส้มนีออน", "เหลืองนีออน",
-                                                "ม่วงนีออน", "แดงนีออน", "ขาวนวล", "ตามสีดวงตา"};
 static const uint16_t kClockColors[] = {0x073F, 0x3FE2, 0xF89E, 0xFBC0, 0xFF80, 0xB1FF, 0xF8E7, 0xF79E, 0};
 static_assert(sizeof(kClockColors) / sizeof(kClockColors[0]) == kClockColorCount, "one RGB565 per clock colour");
-static_assert(sizeof(kClockColorLabels) / sizeof(kClockColorLabels[0]) == kClockColorCount, "one label per colour");
-const char* clockColorLabel(uint8_t c) { return kClockColorLabels[c < kClockColorCount ? c : 0]; }
+const char* clockColorLabel(uint8_t c) {
+    return uilang::tr((uilang::S)((uint16_t)uilang::S::ClockColor0 + (c < kClockColorCount ? c : 0)));
+}
 uint16_t clockColorRgb565(uint8_t c) { return kClockColors[c < kClockColorCount ? c : 0]; }
-const char* clockThemeLabel(uint8_t t) { return kClockThemeLabels[t < kClockThemeCount ? t : 0]; }
-const char* batteryModeLabel(uint8_t m) { return kBatteryModeLabels[m < kBatteryModeCount ? m : 0]; }
-const char* faceThemeLabel(uint8_t t) { return t == 1 ? "ดวงตา" : "คลื่นเสียง"; }
+const char* clockThemeLabel(uint8_t t) {
+    return uilang::tr((uilang::S)((uint16_t)uilang::S::ClockTheme0 + (t < kClockThemeCount ? t : 0)));
+}
+const char* batteryModeLabel(uint8_t m) {
+    return uilang::tr((uilang::S)((uint16_t)uilang::S::BatMode0 + (m < kBatteryModeCount ? m : 0)));
+}
+const char* faceThemeLabel(uint8_t t) { return uilang::tr(t == 1 ? uilang::S::FaceEyes : uilang::S::FaceWave); }
+
+void Settings::setUiLanguage(SettingsData& d, uint8_t uiLang) {
+    const uint8_t clamped = uiLang < (uint8_t)uilang::Lang::Count ? uiLang : 0;
+    d.uiLanguage = clamped;
+    d.language = uilang::uiToAiLang((uilang::Lang)clamped);
+}
 
 bool Settings::applyProfile(SettingsData& d, const char* profileId) {
     const persona::Profile* p = persona::findProfile(profileId);
@@ -274,6 +281,7 @@ void Settings::load() {
     d.model = p.getUChar("model", d.model);
     d.thinking = p.getUChar("think", d.thinking);
     d.language = p.getUChar("lang", d.language);
+    d.uiLanguage = p.getUChar("uilang", d.uiLanguage);
     const bool hasVolume = p.isKey("vol");
     d.volume = p.getUChar("vol", d.volume);
     d.aiVolume = p.getUChar("aivol", d.aiVolume);
@@ -339,6 +347,11 @@ void Settings::load() {
     if (d.model >= (uint8_t)LiveModel::Count) d.model = (uint8_t)LiveModel::Live4;
     if (d.thinking > 2) d.thinking = 0;
     if (d.language >= (uint8_t)AiLanguage::Count) d.language = 0;
+    if (d.uiLanguage >= (uint8_t)uilang::Lang::Count) d.uiLanguage = 0;
+    uilang::set(d.uiLanguage);
+    scriptfont::setPreferred(d.uiLanguage == (uint8_t)uilang::Lang::Zh || d.language == (uint8_t)AiLanguage::Chinese
+                                 ? scriptfont::Cn
+                                 : scriptfont::Ja);
     if (d.volume > 100) d.volume = AUDIO_DEFAULT_VOLUME;
     if (d.brightness > 100) d.brightness = 80;  // T230: 0 % allowed (the backlight off - the user's "real black")
     if (d.rotation != 1 && d.rotation != 3) d.rotation = 1;
@@ -432,6 +445,7 @@ void Settings::save(const SettingsData& d) {
     p.putUChar("model", d.model);
     p.putUChar("think", d.thinking);
     p.putUChar("lang", d.language);
+    p.putUChar("uilang", d.uiLanguage);
     p.putUChar("vol", d.volume);
     p.putUChar("aivol", d.aiVolume);
     p.putUChar("bri", d.brightness);
@@ -479,6 +493,13 @@ void Settings::update(const std::function<void(SettingsData&)>& fn) {
     {
         Guard g(_lock);
         fn(_data);
+        if (_data.language >= (uint8_t)AiLanguage::Count) _data.language = 0;
+        if (_data.uiLanguage >= (uint8_t)uilang::Lang::Count) _data.uiLanguage = 0;
+        uilang::set(_data.uiLanguage);
+        scriptfont::setPreferred(
+            _data.uiLanguage == (uint8_t)uilang::Lang::Zh || _data.language == (uint8_t)AiLanguage::Chinese
+                ? scriptfont::Cn
+                : scriptfont::Ja);
         _version = _version + 1;
     }
     // NVS / SD write outside the data lock (can take a few ms), one writer at a time, and with the

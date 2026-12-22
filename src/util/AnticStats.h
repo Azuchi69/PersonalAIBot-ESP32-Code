@@ -10,16 +10,18 @@
 
 #include <stdint.h>
 
+#include "UiLang.h"
+
 namespace anticstats {
 
 enum Period : uint8_t { Today = 0, Days7, Days30, All, kPeriodCount };
 
 inline const char* periodLabel(uint8_t p) {
     switch (p) {
-        case Today: return "วันนี้";
-        case Days7: return "7 วัน";
-        case Days30: return "30 วัน";
-        default: return "ทั้งหมด";
+        case Today: return uilang::tr(uilang::S::AnticPeriodToday);
+        case Days7: return uilang::tr(uilang::S::AnticPeriod7d);
+        case Days30: return uilang::tr(uilang::S::AnticPeriod30d);
+        default: return uilang::tr(uilang::S::AnticPeriodAll);
     }
 }
 

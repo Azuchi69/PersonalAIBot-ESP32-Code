@@ -13,6 +13,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "../util/UiLang.h"
+
 namespace persona {
 
 enum Gender : uint8_t { kFemale = 0, kMale = 1, kNeutral = 2, kGenderCount };
@@ -64,7 +66,21 @@ Gender parseGender(const char* s);  // "female"/"หญิง" -> kFemale ... (u
 
 const char* genderId(Gender g);    // "female" / "male" / "neutral"
 const char* genderNameTh(Gender g);
-/** Polite sentence-ending instruction for Thai speech. */
+/** Localized helpers (active UI language or explicit uilang::Lang). */
+const char* genderName(Gender g, uilang::Lang l);
+inline const char* genderName(Gender g) { return genderName(g, uilang::current()); }
+const char* voiceStyle(const VoiceInfo& v, uilang::Lang l);
+inline const char* voiceStyle(const VoiceInfo& v) { return voiceStyle(v, uilang::current()); }
+const char* personalityName(size_t index, uilang::Lang l);
+inline const char* personalityName(size_t index) { return personalityName(index, uilang::current()); }
+const char* personalityPrompt(size_t index, uilang::Lang l);
+const char* profileSummary(size_t index, uilang::Lang l);
+inline const char* profileSummary(size_t index) { return profileSummary(index, uilang::current()); }
+const char* eyeColorName(size_t index, uilang::Lang l);
+inline const char* eyeColorName(size_t index) { return eyeColorName(index, uilang::current()); }
+/** Polite sentence-ending instruction for Thai speech (kept for compatibility). */
 const char* politeParticle(Gender g);
+/** Localized gender/politeness guidance for system prompts across all 5 languages. */
+const char* politeGuidance(Gender g, uilang::Lang l);
 
 }  // namespace persona

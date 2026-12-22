@@ -17,6 +17,7 @@
 #include "../display/fonts/ClockText28.h"
 #include "../display/fonts/ClockText42.h"
 #include "../util/TextWrap.h"
+#include "../util/UiLang.h"
 #include "../util/Utf8.h"
 #include "AaIcon.h"
 #include "CardScreen.h"
@@ -190,7 +191,8 @@ void drawWeatherCard(LGFX_Sprite& c, const UiStatus& st, int x, int y, int w, in
     c.drawRoundRect(x, y, w, h, 10, D);
     if (!st.wxValid) {
         char waitMsg[96];
-        snprintf(waitMsg, sizeof(waitMsg), "สภาพอากาศ %s • กำลังซิงค์...", st.wxCity[0] ? st.wxCity : "อัตโนมัติ");
+        snprintf(waitMsg, sizeof(waitMsg), uilang::tr(uilang::S::WeatherSyncing),
+                 st.wxCity[0] ? st.wxCity : uilang::tr(uilang::S::Auto));
         gUi.drawFitted(c, waitMsg, x + w / 2, y + h / 2, w - 20, gUi.thai20(), S, textdatum_t::middle_center);
         return;
     }
@@ -200,11 +202,15 @@ void drawWeatherCard(LGFX_Sprite& c, const UiStatus& st, int x, int y, int w, in
     snprintf(tBuf, sizeof(tBuf), "%.1f°C", st.wxTemp);
     bigfont::draw(c, ClockText42, tBuf, x + 64, my + 1, 0, P);
     const int right = x + w - 12, textW = w - 64 - bigfont::width(ClockText42, tBuf) - 22;
-    gUi.drawFitted(c, st.wxCity[0] ? st.wxCity : "ตำแหน่งปัจจุบัน", right, my - 12, textW, gUi.thai20(), P,
-                   textdatum_t::middle_right);
+    gUi.drawFitted(c, st.wxCity[0] ? st.wxCity : uilang::tr(uilang::S::CurrentLocation), right, my - 12, textW,
+                   gUi.thai20(), P, textdatum_t::middle_right);
     char cond[96];
     if (st.wxPm25 >= 0) snprintf(cond, sizeof(cond), "%s • PM2.5 %d", wx::describe(st.wxCode), (int)st.wxPm25);
-    else snprintf(cond, sizeof(cond), "%s • ชื้น %d%%", wx::describe(st.wxCode), (int)st.wxHumidity);
+    else {
+        char hum[32];
+        snprintf(hum, sizeof(hum), uilang::tr(uilang::S::HumidityFmt), (int)st.wxHumidity);
+        snprintf(cond, sizeof(cond), "%s • %s", wx::describe(st.wxCode), hum);
+    }
     gUi.drawFitted(c, cond, right, my + 12, textW, gUi.thai20(), S, textdatum_t::middle_right);
 }
 
@@ -387,9 +393,18 @@ void FaceScreen::onTouch(const TouchEvent& e) {
                     Guard g(_lock);
                     st = _status;
                 }
-                char b[48];
-                if (st.battery < 0) snprintf(b, sizeof(b), "ไฟจาก USB");
-                else snprintf(b, sizeof(b), "แบต %d%%%s", st.battery > 100 ? 100 : st.battery, st.charging ? " • กำลังชาร์จ" : "");
+                char b[64];
+                if (st.battery < 0) {
+                    snprintf(b, sizeof(b), "%s",
+                             uilang::pick("ไฟจาก USB", "USB Power", "USB供电", "Nguồn USB", "Daya USB"));
+                } else {
+                    snprintf(b, sizeof(b), "%s %d%%%s",
+                             uilang::pick("แบต", "Bat", "电量", "Pin", "Baterai"),
+                             st.battery > 100 ? 100 : st.battery,
+                             st.charging ? uilang::pick(" • กำลังชาร์จ", " • Charging", " • 充电中", " • Đang sạc",
+                                                        " • Mengisi")
+                                         : "");
+                }
                 setHint(b, 2500);
                 break;
             }
@@ -734,6 +749,7 @@ uint32_t FaceScreen::clockSignature(uint32_t now) const {
     };
     mix(theme);
     mix(color);
+    mix((uint32_t)uilang::current());
     mix(synced ? 1u : 0u);
     if (synced) {
         mix((uint32_t)lt.tm_year);
@@ -757,11 +773,6 @@ uint32_t FaceScreen::clockSignature(uint32_t now) const {
 // Power save: 7 clock themes (T129 / T135 / T136) in one neon colour the user picks: the clock as big as the screen
 // allows, no "พูดหรือแตะเพื่อปลุก" line, nothing drifts (the user: text moving every minute looked broken)
 void FaceScreen::drawClock(LGFX_Sprite& c) {
-    static const char* const kMonths[] = {"มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
-                                          "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"};
-    static const char* const kShortMonths[] = {"ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
-                                               "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."};
-    static const char* const kDays[] = {"อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"};
     c.fillScreen(ui::BG);
     const time_t t = time(nullptr);
     struct tm lt{};
@@ -792,11 +803,13 @@ void FaceScreen::drawClock(LGFX_Sprite& c) {
         snprintf(mm, sizeof(mm), "%02d", lt.tm_min);
         snprintf(ss, sizeof(ss), ":%02d", lt.tm_sec);
     }
+    const uilang::Lang uiL = uilang::current();
     char longDate[96] = "", shortDate[48] = "";
     if (synced) {
-        snprintf(longDate, sizeof(longDate), "วัน%sที่ %d %s %d", kDays[lt.tm_wday % 7], lt.tm_mday,
-                 kMonths[lt.tm_mon % 12], lt.tm_year + 1900 + 543);
-        snprintf(shortDate, sizeof(shortDate), "%s %d", kShortMonths[lt.tm_mon % 12], lt.tm_year + 1900 + 543);
+        const int yr = lt.tm_year + 1900;
+        uilang::formatDateLong(longDate, sizeof(longDate), lt.tm_wday, lt.tm_mday, lt.tm_mon, yr, uiL);
+        snprintf(shortDate, sizeof(shortDate), "%s %d", uilang::monthName(lt.tm_mon, true, uiL),
+                 uiL == uilang::Lang::Th ? yr + 543 : yr);
     }
 
 #if defined(LCD_SQUARE_PANEL)
@@ -805,14 +818,18 @@ void FaceScreen::drawClock(LGFX_Sprite& c) {
         static const char* const kMonEn[] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
                                              "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
         static const char* const kDayEn[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
-        char shortLine[64] = "";  // "เสาร์ 21 พ.ย." - the date that fits 240 px
-        if (synced) snprintf(shortLine, sizeof(shortLine), "%s %d %s", kDays[lt.tm_wday % 7], lt.tm_mday, kShortMonths[lt.tm_mon % 12]);
+        char shortLine[64] = "";  // the date that fits 240 px
+        if (synced) uilang::formatDateShort(shortLine, sizeof(shortLine), lt.tm_wday, lt.tm_mday, lt.tm_mon, uiL);
         char hm[8];
         snprintf(hm, sizeof(hm), "%s:%s", hh, mm);
         char wxLine[96] = "";
         if (st.wxValid) {
             if (st.wxPm25 >= 0) snprintf(wxLine, sizeof(wxLine), "%.0f°C %s • PM2.5 %d", st.wxTemp, wx::describe(st.wxCode), (int)st.wxPm25);
-            else snprintf(wxLine, sizeof(wxLine), "%.0f°C %s • ชื้น %d%%", st.wxTemp, wx::describe(st.wxCode), (int)st.wxHumidity);
+            else {
+                char hum[32];
+                snprintf(hum, sizeof(hum), uilang::tr(uilang::S::HumidityFmt, uiL), (int)st.wxHumidity);
+                snprintf(wxLine, sizeof(wxLine), "%.0f°C %s • %s", st.wxTemp, wx::describe(st.wxCode), hum);
+            }
         }
         const int cy = ui::H / 2;
         switch (theme) {
@@ -925,9 +942,11 @@ void FaceScreen::drawClock(LGFX_Sprite& c) {
                         c.fillSmoothCircle(bx + 5, by - 4, 9, ui::BG);
                     }
                     const int left = day ? 1080 - mod : (mod < 360 ? 360 - mod : 1800 - mod);
+                    const char* ev = day ? uilang::pick(uiL, "ตะวันตก", "Sunset", "日落", "Hoàng hôn", "Senja")
+                                         : uilang::pick(uiL, "ตะวันขึ้น", "Sunrise", "日出", "Bình minh", "Terbit");
                     char lineLeft[64];
-                    if (left >= 60) snprintf(lineLeft, sizeof(lineLeft), "อีก %d:%02d ชม. %s", left / 60, left % 60, day ? "ตะวันตก" : "ตะวันขึ้น");
-                    else snprintf(lineLeft, sizeof(lineLeft), "อีก %d นาที %s", left, day ? "ตะวันตก" : "ตะวันขึ้น");
+                    if (left >= 60) snprintf(lineLeft, sizeof(lineLeft), "%d:%02d • %s", left / 60, left % 60, ev);
+                    else snprintf(lineLeft, sizeof(lineLeft), "%d %s • %s", left, uilang::tr(uilang::S::Minutes, uiL), ev);
                     gUi.drawFitted(c, lineLeft, cx, hy - 30, 150, gUi.thai20(), S, textdatum_t::middle_center);
                 }
                 seg7::hhmm(c, hh, mm, cx, 150, 40, 70, 8, P, U, colon);
@@ -979,7 +998,8 @@ void FaceScreen::drawClock(LGFX_Sprite& c) {
         c.fillSmoothRoundRect(rx, 12, rw, 28, 10, P);
         c.fillRect(rx, 28, rw, 12, P);
         if (synced) {
-            gUi.drawFitted(c, kDays[lt.tm_wday % 7], rmid, 26, rw - 8, gUi.thai20(), ui::BG, textdatum_t::middle_center);
+            gUi.drawFitted(c, uilang::weekdayName(lt.tm_wday, false, uiL), rmid, 26, rw - 8, gUi.thai20(), ui::BG,
+                           textdatum_t::middle_center);
             char day[4];
             snprintf(day, sizeof(day), "%d", lt.tm_mday);
             bigfont::draw(c, ClockText42, day, rmid, 68, 1, P, true);
@@ -994,10 +1014,11 @@ void FaceScreen::drawClock(LGFX_Sprite& c) {
             bigfont::draw(c, ClockText42, tBuf, rmid, 188, 1, P, true);
             char sub[32];
             if (st.wxPm25 >= 0) snprintf(sub, sizeof(sub), "PM2.5 %d", (int)st.wxPm25);
-            else snprintf(sub, sizeof(sub), "ชื้น %d%%", (int)st.wxHumidity);
+            else snprintf(sub, sizeof(sub), uilang::tr(uilang::S::HumidityFmt, uiL), (int)st.wxHumidity);
             gUi.drawFitted(c, sub, rmid, 214, rw - 8, gUi.thai20(), S, textdatum_t::middle_center);
         } else {
-            gUi.drawFitted(c, "รออากาศ...", rmid, 176, rw - 8, gUi.thai20(), D, textdatum_t::middle_center);
+            gUi.drawFitted(c, uilang::pick(uiL, "รออากาศ...", "Weather...", "等待天气...", "Chờ thời tiết...", "Cuaca..."),
+                           rmid, 176, rw - 8, gUi.thai20(), D, textdatum_t::middle_center);
         }
 
     } else if (theme == 2) {
@@ -1058,7 +1079,8 @@ void FaceScreen::drawClock(LGFX_Sprite& c) {
 
         const int rmid = 272, rw = 88;
         if (synced) {
-            gUi.drawFitted(c, kDays[lt.tm_wday % 7], rmid, 20, rw, gUi.thai20(), P, textdatum_t::middle_center);
+            gUi.drawFitted(c, uilang::weekdayName(lt.tm_wday, false, uiL), rmid, 20, rw, gUi.thai20(), P,
+                           textdatum_t::middle_center);
             char day[4];
             snprintf(day, sizeof(day), "%d", lt.tm_mday);
             bigfont::draw(c, ClockText42, day, rmid, 56, 1, P, true);
@@ -1075,10 +1097,11 @@ void FaceScreen::drawClock(LGFX_Sprite& c) {
             bigfont::draw(c, ClockText42, tBuf, rmid, 198, 1, P, true);
             char sub[32];
             if (st.wxPm25 >= 0) snprintf(sub, sizeof(sub), "PM2.5 %d", (int)st.wxPm25);
-            else snprintf(sub, sizeof(sub), "ชื้น %d%%", (int)st.wxHumidity);
+            else snprintf(sub, sizeof(sub), uilang::tr(uilang::S::HumidityFmt, uiL), (int)st.wxHumidity);
             gUi.drawFitted(c, sub, rmid, 226, rw, gUi.thai20(), S, textdatum_t::middle_center);
         } else {
-            gUi.drawFitted(c, "รออากาศ...", rmid, 176, rw, gUi.thai20(), D, textdatum_t::middle_center);
+            gUi.drawFitted(c, uilang::pick(uiL, "รออากาศ...", "Weather...", "等待天气...", "Chờ thời tiết...", "Cuaca..."),
+                           rmid, 176, rw, gUi.thai20(), D, textdatum_t::middle_center);
         }
 
     } else if (theme == 5) {
@@ -1138,12 +1161,17 @@ void FaceScreen::drawClock(LGFX_Sprite& c) {
             }
             // time to the next sunrise / sunset (fixed 06:00 / 18:00: Thailand is near the equator)
             const int left = day ? 1080 - mod : (mod < 360 ? 360 - mod : 1800 - mod);
+            const char* ev = day ? uilang::pick(uiL, "ตะวันตกดิน", "Sunset", "日落", "Hoàng hôn", "Terbenam")
+                                 : uilang::pick(uiL, "ตะวันขึ้น", "Sunrise", "日出", "Bình minh", "Terbit");
             char lineLeft[80];
             if (left >= 60) {
-                snprintf(lineLeft, sizeof(lineLeft), "อีก %d ชม. %d นาที %s", left / 60, left % 60,
-                         day ? "ตะวันตกดิน" : "ตะวันขึ้น");
+                char dur[48];
+                snprintf(dur, sizeof(dur), uilang::tr(uilang::S::InHrMinFmt, uiL), left / 60, left % 60);
+                snprintf(lineLeft, sizeof(lineLeft), "%s • %s", dur, ev);
             } else {
-                snprintf(lineLeft, sizeof(lineLeft), "อีก %d นาที %s", left, day ? "ตะวันตกดิน" : "ตะวันขึ้น");
+                char dur[48];
+                snprintf(dur, sizeof(dur), uilang::tr(uilang::S::InMinFmt, uiL), left);
+                snprintf(lineLeft, sizeof(lineLeft), "%s • %s", dur, ev);
             }
             gUi.drawFitted(c, lineLeft, cx, hy - 36, 190, gUi.thai20(), S, textdatum_t::middle_center);
         }
@@ -1152,8 +1180,9 @@ void FaceScreen::drawClock(LGFX_Sprite& c) {
         seg7::hhmm(c, hh, mm, cx, 158, 46, 82, 10, P, U, colon);
         char line[128];
         if (st.wxValid) {
-            snprintf(line, sizeof(line), "%s %d %s • %.0f°C %s", kDays[lt.tm_wday % 7], lt.tm_mday,
-                     kShortMonths[lt.tm_mon % 12], st.wxTemp, wx::describe(st.wxCode));
+            char ds[48];
+            uilang::formatDateShort(ds, sizeof(ds), lt.tm_wday, lt.tm_mday, lt.tm_mon, uiL);
+            snprintf(line, sizeof(line), "%s • %.0f°C %s", ds, st.wxTemp, wx::describe(st.wxCode));
         } else {
             snprintf(line, sizeof(line), "%s", longDate);
         }
@@ -1168,12 +1197,14 @@ void FaceScreen::drawClock(LGFX_Sprite& c) {
         gUi.drawFitted(c, longDate, cx, 190, 304, gUi.thai26(), S, textdatum_t::middle_center);
         if (st.wxValid) {
             char wxLine[128];
+            const char* city = st.wxCity[0] ? st.wxCity : uilang::tr(uilang::S::WeatherTitle, uiL);
             if (st.wxPm25 >= 0) {
-                snprintf(wxLine, sizeof(wxLine), "%s %.1f°C • %s • PM2.5 %d", st.wxCity[0] ? st.wxCity : "อากาศ",
-                         st.wxTemp, wx::describe(st.wxCode), (int)st.wxPm25);
+                snprintf(wxLine, sizeof(wxLine), "%s %.1f°C • %s • PM2.5 %d", city, st.wxTemp, wx::describe(st.wxCode),
+                         (int)st.wxPm25);
             } else {
-                snprintf(wxLine, sizeof(wxLine), "%s %.1f°C • %s • ชื้น %d%%", st.wxCity[0] ? st.wxCity : "อากาศ",
-                         st.wxTemp, wx::describe(st.wxCode), (int)st.wxHumidity);
+                char hum[32];
+                snprintf(hum, sizeof(hum), uilang::tr(uilang::S::HumidityFmt, uiL), (int)st.wxHumidity);
+                snprintf(wxLine, sizeof(wxLine), "%s %.1f°C • %s • %s", city, st.wxTemp, wx::describe(st.wxCode), hum);
             }
             gUi.drawFitted(c, wxLine, cx, 222, 304, gUi.thai20(), S, textdatum_t::middle_center);
         }

@@ -10,7 +10,7 @@
 
 #pragma once
 
-#define FIRMWARE_VERSION        "4.9.37"
+#define FIRMWARE_VERSION        "4.9.38"
 #define OTA_REPO                "skyliner2008/PersonalAIBot-ESP32"  // GitHub Releases the board updates from
 #if defined(BOARD_WATCHER)  // T233: same source, env watcher
 #define OTA_ASSET_VARIANT       "-watcher"

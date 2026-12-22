@@ -162,7 +162,9 @@ void AgentController::bargeInNow(uint32_t now) {
     _wakeVoiced = AGENT_WAKE_CHUNKS;
     _followUp.arm(now, AGENT_FOLLOWUP_MS);  // and keep streaming without waiting for an onset
     noteActivity();
-    _face->setHint("หยุดพูดแล้ว ฟังอยู่", 1500);
+    _face->setHint(uilang::pick("หยุดพูดแล้ว ฟังอยู่", "Stopped, listening", "已停止，正在听", "Đã dừng, đang nghe",
+                                "Berhenti, mendengarkan"),
+                   1500);
 }
 
 void AgentController::checkNoReply(uint32_t now) {
@@ -188,7 +190,9 @@ void AgentController::checkNoReply(uint32_t now) {
         Serial.printf("[Mic] ⚠ ส่งเสียงพูดแล้วแต่ AI ไม่ได้ยิน/ไม่ตอบใน %u วิ (ไม่มี transcript) - พูดใกล้ขึ้นหรือดังขึ้น\n",
                       (unsigned)(AGENT_NO_REPLY_WARN_MS / 1000));
     }
-    _face->setHint("AI ไม่ตอบ ลองพูดอีกครั้ง", 2500);
+    _face->setHint(uilang::pick("AI ไม่ตอบ ลองพูดอีกครั้ง", "No reply, please speak again", "AI未回复，请再说一次",
+                                "AI không trả lời, hãy nói lại", "AI tidak menjawab, coba bicara lagi"),
+                   2500);
 }
 
 void AgentController::handleAudioInput() {

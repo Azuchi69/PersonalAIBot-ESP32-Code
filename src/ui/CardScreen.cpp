@@ -15,6 +15,7 @@
 #include "../util/PsramAlloc.h"
 #include "../util/TextWrap.h"
 #include "../util/TimeFmt.h"
+#include "../util/UiLang.h"
 #include "../util/Utf8.h"  // T210: alignForward (the words kept for hearSpeech)
 
 // two CardData (shown + next) = 7 KB: in PSRAM, not in the internal RAM the TLS / Bluetooth need (T113)
@@ -68,39 +69,7 @@ uint16_t aqiColor(int pm25) {
 
 namespace wx {
 
-const char* describe(int code) {
-    switch (code) {
-        case 0: return "ท้องฟ้าแจ่มใส";
-        case 1: return "ส่วนใหญ่แจ่มใส";
-        case 2: return "มีเมฆบางส่วน";
-        case 3: return "เมฆมาก";
-        case 45:
-        case 48: return "มีหมอก";
-        case 51:
-        case 53:
-        case 55: return "ฝนปรอยๆ";
-        case 56:
-        case 57: return "ฝนปรอยเยือกแข็ง";
-        case 61: return "ฝนตกเล็กน้อย";
-        case 63: return "ฝนตกปานกลาง";
-        case 65: return "ฝนตกหนัก";
-        case 66:
-        case 67: return "ฝนเยือกแข็ง";
-        case 71:
-        case 73:
-        case 75:
-        case 77: return "หิมะตก";
-        case 80: return "ฝนตกเป็นช่วงๆ";
-        case 81: return "ฝนตกเป็นช่วงปานกลาง";
-        case 82: return "ฝนตกหนักเป็นช่วง";
-        case 85:
-        case 86: return "หิมะเป็นช่วงๆ";
-        case 95: return "พายุฝนฟ้าคะนอง";
-        case 96:
-        case 99: return "พายุฝนฟ้าคะนอง ลูกเห็บ";
-        default: return "ไม่ทราบสภาพอากาศ";
-    }
-}
+const char* describe(int code) { return uilang::wxDescribe(code); }
 
 static void cloud(LGFX_Sprite& c, int cx, int cy, int s, uint16_t col) {
     c.fillCircle(cx - s / 4, cy, s / 4, col);
@@ -301,14 +270,20 @@ int CardScreen::mentionedAt(const CardData& d) const {
     switch (d.kind) {
         case CardData::Weather:
             look("อากาศ"), look("อุณหภูมิ"), look("องศา"), look("ฝน");
+            look("weather"), look("temp"), look("rain"), look("天气"), look("温度"), look("thời"), look("cuaca");
             snprintf(num, sizeof(num), "%.0f", d.w.temp), look(num);
             snprintf(num, sizeof(num), "%.1f", d.w.temp), look(num);
             break;
-        case CardData::Oil: look("น้ำมัน"), look("ดีเซล"), look("แก๊สโซฮอล์"), look("เบนซิน"); break;
-        case CardData::News: look("ข่าว"); break;
+        case CardData::Oil:
+            look("น้ำมัน"), look("ดีเซล"), look("แก๊สโซฮอล์"), look("เบนซิน");
+            look("fuel"), look("oil"), look("gas"), look("油价"), look("xăng"), look("bbm");
+            break;
+        case CardData::News: look("ข่าว"), look("news"), look("新闻"), look("tin"), look("berita"); break;
         case CardData::Text: look(d.big); break;
         // (quotes: no "ราคา" - "ให้ลดราคาน้ำมัน" in the news brought the gold card back; its names are enough)
-        case CardData::Analysis: look("สัญญาณ"), look("วิเคราะห์"), look("RSI"), look("แนวโน้ม"); break;
+        case CardData::Analysis:
+            look("สัญญาณ"), look("วิเคราะห์"), look("RSI"), look("แนวโน้ม"), look("signal"), look("分析"), look("tín"), look("sinyal");
+            break;
         default: break;
     }
     if (d.kind == CardData::Oil || d.kind == CardData::Table || d.kind == CardData::Bars || d.kind == CardData::Quotes) {
@@ -373,11 +348,14 @@ void CardScreen::drawWeather(LGFX_Sprite& c) {
 
     const int x = kWxColX;
     int y = UiManager::kSquarePanel ? 66 : 56;  // T215: 22 px apart for the 24 px font (T230: under the source line)
-    snprintf(buf, sizeof(buf), "รู้สึก %.0f°", w.feels);
+    snprintf(buf, sizeof(buf),
+             uilang::pick("รู้สึก %.0f°", "Feels %.0f°", "体感 %.0f°", "Cảm nhận %.0f°", "Terasa %.0f°"), w.feels);
     gUi.drawFitted(c, buf, x, y, kWxColW, gUi.thai20(), ui::DIM);
-    snprintf(buf, sizeof(buf), "ชื้น %d%%", w.humidity);
+    snprintf(buf, sizeof(buf), uilang::tr(uilang::S::HumidityFmt), w.humidity);
     gUi.drawFitted(c, buf, x, y += 22, kWxColW, gUi.thai20(), ui::DIM);
-    snprintf(buf, sizeof(buf), "ลม %.0f กม./ชม.", w.wind);
+    snprintf(buf, sizeof(buf),
+             uilang::pick("ลม %.0f กม./ชม.", "Wind %.0f km/h", "风 %.0f km/h", "Gió %.0f km/h", "Angin %.0f km/j"),
+             w.wind);
     gUi.drawFitted(c, buf, x, y += 22, kWxColW, gUi.thai20(), ui::DIM);
     if (w.pm25 >= 0) {
         snprintf(buf, sizeof(buf), "PM2.5 %d", w.pm25);
@@ -400,7 +378,8 @@ void CardScreen::drawWeather(LGFX_Sprite& c) {
         const int bw = colW - 18, bx = cx - bw / 2, by = top + 72;
         c.fillRoundRect(bx, by, bw, 5, 2, BAR);
         c.fillRoundRect(bx, by, bw * (d.pop < 0 ? 0 : d.pop) / 100, 5, 2, RAIN);
-        snprintf(buf, sizeof(buf), "ฝน %d%%", d.pop < 0 ? 0 : d.pop);
+        snprintf(buf, sizeof(buf), uilang::pick("ฝน %d%%", "Rain %d%%", "雨 %d%%", "Mưa %d%%", "Hujan %d%%"),
+                 d.pop < 0 ? 0 : d.pop);
         gUi.drawFitted(c, buf, cx, top + 87, colW - 2, gUi.thai20(), RAIN, textdatum_t::middle_center);
     }
 }
@@ -470,7 +449,12 @@ void CardScreen::drawQuote(LGFX_Sprite& c) {
 
     // performance bars, centred at 0
     if (r.hasPerf) {
-        static const char* const kLabel[4] = {"1 สัปดาห์", "1 เดือน", "3 เดือน", "1 ปี"};
+        const char* kLabel[4] = {
+            uilang::pick("1 สัปดาห์", "1W", "1周", "1 tuần", "1 mgg"),
+            uilang::pick("1 เดือน", "1M", "1月", "1 tháng", "1 bln"),
+            uilang::pick("3 เดือน", "3M", "3月", "3 tháng", "3 bln"),
+            uilang::pick("1 ปี", "1Y", "1年", "1 năm", "1 thn"),
+        };
         float m = 1;
         for (float p : r.perf) m = fabsf(p) > m ? fabsf(p) : m;
         const int cx = kPerfCx, half = kPerfHalf;
@@ -499,9 +483,13 @@ void CardScreen::drawQuote(LGFX_Sprite& c) {
         y += 24;
     }
     if (r.rating > -2) {
-        const char* s = r.rating >= 0.5f ? "ซื้อแรง" : r.rating >= 0.1f ? "ซื้อ" : r.rating > -0.1f ? "กลางๆ"
-                        : r.rating > -0.5f ? "ขาย" : "ขายแรง";
-        gUi.drawFitted(c, "สัญญาณ", kSideX, y, 68, gUi.thai20(), ui::DIM);
+        const char* s = r.rating >= 0.5f   ? uilang::pick("ซื้อแรง", "Strong Buy", "强力买入", "Mua mạnh", "Beli Kuat")
+                        : r.rating >= 0.1f ? uilang::pick("ซื้อ", "Buy", "买入", "Mua", "Beli")
+                        : r.rating > -0.1f ? uilang::pick("กลางๆ", "Neutral", "中性", "Trung tính", "Netral")
+                        : r.rating > -0.5f ? uilang::pick("ขาย", "Sell", "卖出", "Bán", "Jual")
+                                           : uilang::pick("ขายแรง", "Strong Sell", "强力卖出", "Bán mạnh", "Jual Kuat");
+        gUi.drawFitted(c, uilang::pick("สัญญาณ", "Signal", "信号", "Tín hiệu", "Sinyal"), kSideX, y, 68, gUi.thai20(),
+                       ui::DIM);
         gUi.drawFitted(c, s, kSideX, y + 22, 68, gUi.thai20(), changeColor(r.rating));
     }
 }
@@ -686,7 +674,11 @@ void CardScreen::drawGraph(LGFX_Sprite& c) {
         snprintf(buf, sizeof(buf), "%.2f", v);
         c.drawString(buf, x0 - 3, py(v));
     }
-    static const char* const kRefName[3] = {"ตลิ่ง", "เตือนภัย", "วิกฤต"};
+    const char* kRefName[3] = {
+        uilang::pick("ตลิ่ง", "Bank", "堤岸", "Bờ sông", "Tebing"),
+        uilang::pick("เตือนภัย", "Warn", "警戒", "Cảnh báo", "Waspada"),
+        uilang::pick("วิกฤต", "Critical", "危险", "Nguy cấp", "Kritis"),
+    };
     static const uint16_t kRefCol[3] = {0xF9E7, 0xFE60, 0xF800};
     for (int k = 0; k < 3; k++) {
         const float r = g.ref[k];
@@ -903,8 +895,12 @@ void CardScreen::drawAnalysis(LGFX_Sprite& c) {
     const float ang = (180.0f + (g + 1.0f) * 90.0f) * 0.0174533f;
     c.drawWideLine(cx, cy, cx + cosf(ang) * (r - 16), cy + sinf(ang) * (r - 16), 2.5f, ui::TEXT);
     c.fillCircle(cx, cy, 5, ui::TEXT);
-    const char* label = _cur.gauge < -1.5f ? "ไม่มีข้อมูล" : g >= 0.5f ? "ซื้อแรง" : g >= 0.1f ? "ซื้อ"
-                        : g > -0.1f ? "กลางๆ" : g > -0.5f ? "ขาย" : "ขายแรง";
+    const char* label = _cur.gauge < -1.5f ? uilang::tr(uilang::S::AnticNoData)
+                        : g >= 0.5f        ? uilang::pick("ซื้อแรง", "Strong Buy", "强力买入", "Mua mạnh", "Beli Kuat")
+                        : g >= 0.1f        ? uilang::pick("ซื้อ", "Buy", "买入", "Mua", "Beli")
+                        : g > -0.1f        ? uilang::pick("กลางๆ", "Neutral", "中性", "Trung tính", "Netral")
+                        : g > -0.5f        ? uilang::pick("ขาย", "Sell", "卖出", "Bán", "Jual")
+                                           : uilang::pick("ขายแรง", "Strong Sell", "强力卖出", "Bán mạnh", "Jual Kuat");
     gUi.drawFitted(c, label, cx, cy + 22, 2 * kGaugeCx, gUi.thai26(), (g > -0.1f && g < 0.1f) ? (uint16_t)0x9CD3 : changeColor(g),
                    textdatum_t::middle_center);
     if (_cur.big[0]) gUi.drawFitted(c, _cur.big, cx, 74, 2 * kGaugeCx, gUi.thai20(), ui::TEXT, textdatum_t::middle_center);

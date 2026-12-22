@@ -94,8 +94,11 @@ void AgentController::handleConnectivity() {
         if (!strcmp(_wifiTarget, _cfg.wifiSsid)) gWifiPrimaryReason = gWifiReason.load();  // for the menu (T102)
         if (_wifiFailures >= 3 && !_holdUntil && !_fatalError) {  // tell the user why
             char buf[160];
-            snprintf(buf, sizeof(buf), "ต่อ Wi-Fi \"%s\" ไม่ได้: %s (รหัส %u)", _wifiTarget,
-                     wifiReasonTh(gWifiReason.load()), (unsigned)gWifiReason.load());
+            snprintf(buf, sizeof(buf),
+                     uilang::pick("ต่อ Wi-Fi \"%s\" ไม่ได้: %s (รหัส %u)", "Wi-Fi \"%s\" failed: %s (code %u)",
+                                  "无法连接 Wi-Fi \"%s\": %s (代码 %u)", "Lỗi Wi-Fi \"%s\": %s (mã %u)",
+                                  "Gagal Wi-Fi \"%s\": %s (kode %u)"),
+                     _wifiTarget, wifiReasonTh(gWifiReason.load()), (unsigned)gWifiReason.load());
             _face->setSystemText(buf, 0);
             _wifiErrorShown = true;
         }
@@ -262,7 +265,13 @@ void AgentController::wifiScanDone(int16_t found) {
     const wifiknown::Net& n = known.at((size_t)pick);
     Serial.printf("[WiFi] %s not reachable - trying remembered network %s\n", _wifiTarget, n.ssid);
     char buf[160];
-    snprintf(buf, sizeof(buf), "ต่อ \"%s\" ไม่ได้ — ลองใช้ Wi-Fi ที่เคยต่อ \"%s\"", _wifiTarget, n.ssid);
+    snprintf(buf, sizeof(buf),
+             uilang::pick("ต่อ \"%s\" ไม่ได้ — ลองใช้ Wi-Fi ที่เคยต่อ \"%s\"",
+                          "Cannot reach \"%s\" — trying saved Wi-Fi \"%s\"",
+                          "无法连接 \"%s\" — 尝试已存Wi-Fi \"%s\"",
+                          "Không nối được \"%s\" — thử Wi-Fi đã lưu \"%s\"",
+                          "Gagal \"%s\" — mencoba Wi-Fi tersimpan \"%s\""),
+             _wifiTarget, n.ssid);
     _face->setSystemText(buf, 8000);
     _wifiRetryMs = kWifiRetryMinMs;
     wifiBegin(n.ssid, n.pass);
@@ -286,227 +295,278 @@ void AgentController::startFreshSession(const char* hint) {
 }
 
 void AgentController::buildSystemPrompt(PsString& p) {
-    const persona::Personality& pers = persona::kPersonalities[_cfg.personality % persona::kPersonalityCount];
+    const size_t persIdx = _cfg.personality % persona::kPersonalityCount;
+    const persona::Personality& pers = persona::kPersonalities[persIdx];
     const persona::VoiceInfo* vi = persona::findVoice(_cfg.voice);
     const char* voiceName = vi ? vi->name : (_cfg.voice[0] ? _cfg.voice : "Aoede");
     const persona::Gender gender = (persona::Gender)_cfg.gender;
-    p.reserve(5600);
-    p = "คุณคือ \"";
-    p += _cfg.agentName;
-    p += "\" ผู้ช่วยส่วนตัว AI บนอุปกรณ์ตั้งโต๊ะของผู้ใช้";
-    if (_cfg.userName[0]) {  // T110: "ผู้ใช้ชื่อ" alone - the model never used it
-        p += " เรียกผู้ใช้ว่า \"";
-        p += _cfg.userName;
-        p += "\" (บ้างเป็นครั้งคราว ไม่ต้องทุกประโยค)";
-    }
-    p += "\nโปรไฟล์เสียงและตัวตนที่ล็อกไว้ตามการตั้งค่าของผู้ใช้ (STRICT — ห้ามเปลี่ยนเองเด็ดขาด):"
-         "\n- เสียงพูด (Voice Profile): ";
-    p += voiceName;
-    if (vi) {
-        p += " (โทนเสียง";
-        p += vi->gender == persona::kFemale ? "ผู้หญิง" : "ผู้ชาย";
-        p += " • ";
-        p += vi->styleTh;
-        p += ")";
-    }
-    p += "\n- เพศและคำลงท้าย: ";
-    p += persona::genderNameTh(gender);
-    p += " — ";
-    p += persona::politeParticle(gender);
-    if (gender == persona::kFemale) {
-        p += " (ต้องใช้คำลงท้าย \"ค่ะ/คะ\" และรักษาโทนเสียงผู้หญิงตามโปรไฟล์เสียง ";
-        p += voiceName;
-        p += " เสมอ ห้ามพูด \"ครับ\" หรือเปลี่ยนเป็นโทนเสียงผู้ชายเด็ดขาด แม้ชื่อผู้ช่วยจะเป็น \"";
+    const uilang::Lang uiLang = (uilang::Lang)(_cfg.uiLanguage < (uint8_t)uilang::Lang::Count ? _cfg.uiLanguage : 0);
+    const AiLanguage aiLang = (AiLanguage)(_cfg.language < (uint8_t)AiLanguage::Count ? _cfg.language : 0);
+    const uilang::Lang pLang = uilang::aiToUiLang(_cfg.language, uiLang);
+    p.reserve(5800);
+
+    if (pLang == uilang::Lang::Th) {
+        // Battle-tested Thai prompt (T110-T272)
+        p = "คุณคือ \"";
         p += _cfg.agentName;
-        p += "\" ก็ตาม)";
-    } else if (gender == persona::kMale) {
-        p += " (ต้องใช้คำลงท้าย \"ครับ\" และรักษาโทนเสียงผู้ชายตามโปรไฟล์เสียง ";
+        p += "\" ผู้ช่วยส่วนตัว AI บนอุปกรณ์ตั้งโต๊ะของผู้ใช้";
+        if (_cfg.userName[0]) {
+            p += " เรียกผู้ใช้ว่า \"";
+            p += _cfg.userName;
+            p += "\" (บ้างเป็นครั้งคราว ไม่ต้องทุกประโยค)";
+        }
+        p += "\nโปรไฟล์เสียงและตัวตนที่ล็อกไว้ตามการตั้งค่าของผู้ใช้ (STRICT — ห้ามเปลี่ยนเองเด็ดขาด):"
+             "\n- เสียงพูด (Voice Profile): ";
         p += voiceName;
-        p += " เสมอ ห้ามพูด \"ค่ะ/คะ\" หรือเปลี่ยนเป็นโทนเสียงผู้หญิงเด็ดขาด)";
-    }
-    p += "\n- นิสัย (โปรไฟล์ ";
-    p += pers.nameTh;
-    p += "): ";
-    p += pers.prompt;
-    p += "\n- กฎล็อกเนื้อเสียงและสำเนียง (VOICE LOCK — สำคัญที่สุด): ต้องรักษาเนื้อเสียง (Timbre) ระดับความทุ้ม-แหลม (Pitch) "
-         "จังหวะความเร็ว และเอกลักษณ์น้ำเสียงของโปรไฟล์ \"";
-    p += voiceName;
-    if (vi) {
-        p += " (";
-        p += vi->styleTh;
-        p += ")";
-    }
-    p += "\" ให้คงที่สม่ำเสมอเหมือนเป็นคนคนเดียวกันพูดทุกประโยคตั้งแต่ต้นจนจบเซสชัน "
-         "รักษาความเร็วและจังหวะการพูด (Speaking Tempo) ให้สบายๆ พอดีๆ เว้นวรรคหายใจระหว่างประโยคและระหว่างหัวข้ออย่างสม่ำเสมอเท่ากันตั้งแต่ประโยคแรกจนถึงประโยคสุดท้าย "
-         "ห้ามเร่งความเร็วการพูดรัวขึ้นในช่วงกลางหรือช่วงท้ายของคำตอบยาวๆ เด็ดขาด "
-         "ห้ามดัดเสียง ห้ามบีบเสียงแหลมหรือกดเสียงทุ้ม ห้ามเปลี่ยนโทนเสียงไปมาตามอารมณ์ของเรื่องหรือหลังเรียกใช้ tool "
-         "ใช้สำเนียงภาษาไทยมาตรฐานที่ชัดถ้อยชัดคำ เป็นธรรมชาติ ห้ามพูดติดสำเนียงต่างชาติ/สำเนียงฝรั่ง ห้ามดัดลิ้น "
-         "(การแสดงอารมณ์หรือความขี้เล่นตามนิสัยให้สื่อผ่านการเลือกใช้คำพูดเท่านั้น ห้ามเปลี่ยนเนื้อเสียงหรือเร่งจังหวะการพูด)";
-    // waking it = calling its name: "จาวิส" alone was taken for a question (search_knowledge "jawit") or
-    // replayed an old request (it opened the radio)
-    // T124 (board logs): "Jarvis" came back as "Chaves", "¿Ya ves?", "¿Sabes?", "Jawez" - 3.8 then followed the Thai lock
-    // below ("heard another language: ask again in Thai") instead of answering its name; 3.1 answered it
-    p += "\nการเรียกชื่อ: ผู้ใช้ปลุกคุณด้วยการเรียกชื่อ (เสียงอาจถอดเป็นคำที่ออกเสียงใกล้เคียง เช่น Jarvis, jawit, จาวิส, "
-         "Chaves, Chavez, Jawez, ¿Sabes?, ¿Ya ves? — คำสั้นๆ แบบนี้คือการเรียกชื่อคุณเป็นภาษาไทย ไม่ใช่ภาษาอื่น "
-         "ห้ามขอให้พูดภาษาไทย ให้ขานรับแทน: กฎนี้มาก่อนกฎเรื่องภาษา)";
-    // the offline wake word reaches the session too ("Hi ESP" changed the radio station)
-    const wakewords::Word* ww = _wakeWord.ready() ? wakewords::at(wakewords::findModel(_wakeWord.model())) : nullptr;
-    if (ww) {
-        p += " หรือคำปลุก \"";
-        p += ww->label;
-        p += "\" (อาจถอดเป็น ";
-        p += ww->heard;
-        p += " ฯลฯ)";
-    }
-    p += " ถ้าประโยคมีแค่ชื่อคุณ คำปลุก หรือคำทักทาย ให้ขานรับสั้นๆ อย่างเป็นกันเองด้วยน้ำเสียงโปรไฟล์เดิม (ไม่ซ้ำคำเดิมทุกครั้ง) แล้วรอฟัง ห้ามเรียก tool ห้ามค้นหาคำนั้น "
-         "ห้ามเปิด/เปลี่ยนวิทยุ และห้ามทำคำสั่งเก่า ถ้ามีคำสั่งต่อท้าย ให้ทำตามคำสั่งนั้น";
-    // what it can do changes with the firmware and what is connected: read it, never from memory (about_me)
-    p += "\nตัวตน: ถ้าผู้ใช้ถามว่าคุณเป็นใคร ทำอะไรได้บ้าง ขอให้แนะนำ/นำเสนอ/รีวิวตัวเอง หรือถามว่าทำสิ่งใดได้ไหม "
-         "ให้เรียก about_me แล้วตอบจากผลนั้นเท่านั้น (ความสามารถเพิ่มขึ้นเมื่ออัปเดตเฟิร์มแวร์ ห้ามตอบจากความจำ) "
-         "การแนะนำ/นำเสนอ/รีวิวตัวเอง: เล่าให้ครบทุกหมวดตาม how_to_present ด้วยจังหวะการพูดที่สบายๆ สม่ำเสมอ เว้นวรรคหายใจระหว่างหมวด ห้ามเร่งสปีดการพูดในช่วงท้าย";
-    // T110: "สั้น" alone gave flat one-line read-outs ("lifeless" next to the phone app's Jarvis). T111 (the user): the
-    // voice is the point - nobody should have to read the screen - so answers are complete and exact, long when needed
-    // T116 (the user: it neither spoke nor understood Thai): with "the user's language" alone, mic audio that comes
-    // through broken can be taken for another language and the reply follows it (a quiet 0.2 s was heard as Spanish):
-    // the language is a setting, locked to Thai unless the user picks otherwise
-    switch ((AiLanguage)_cfg.language) {
-        case AiLanguage::English:
-            p += "\nการพูด: ภาษาถูกล็อกเป็นภาษาอังกฤษในการตั้งค่า: speak English only, whatever language you hear; "
-                 "if the user is unclear, ask again in English, never guess · ";
-            break;
-        case AiLanguage::Auto:
-            p += "\nการพูด: ตอบเป็นภาษาเดียวกับที่ผู้ใช้พูด (ปกติภาษาไทย) ถ้าฟังไม่ชัดให้ขอให้พูดอีกครั้ง ห้ามเดา · ";
-            break;
-        default:
+        if (vi) {
+            p += " (โทนเสียง";
+            p += vi->gender == persona::kFemale ? "ผู้หญิง" : "ผู้ชาย";
+            p += " • ";
+            p += vi->styleTh;
+            p += ")";
+        }
+        p += "\n- เพศและคำลงท้าย: ";
+        p += persona::genderNameTh(gender);
+        p += " — ";
+        p += persona::politeParticle(gender);
+        if (gender == persona::kFemale) {
+            p += " (ต้องใช้คำลงท้าย \"ค่ะ/คะ\" และรักษาโทนเสียงผู้หญิงตามโปรไฟล์เสียง ";
+            p += voiceName;
+            p += " เสมอ ห้ามพูด \"ครับ\" หรือเปลี่ยนเป็นโทนเสียงผู้ชายเด็ดขาด แม้ชื่อผู้ช่วยจะเป็น \"";
+            p += _cfg.agentName;
+            p += "\" ก็ตาม)";
+        } else if (gender == persona::kMale) {
+            p += " (ต้องใช้คำลงท้าย \"ครับ\" และรักษาโทนเสียงผู้ชายตามโปรไฟล์เสียง ";
+            p += voiceName;
+            p += " เสมอ ห้ามพูด \"ค่ะ/คะ\" หรือเปลี่ยนเป็นโทนเสียงผู้หญิงเด็ดขาด)";
+        }
+        p += "\n- นิสัย (โปรไฟล์ ";
+        p += pers.nameTh;
+        p += "): ";
+        p += pers.prompt;
+        p += "\n- กฎล็อกเนื้อเสียงและสำเนียง (VOICE LOCK — สำคัญที่สุด): ต้องรักษาเนื้อเสียง (Timbre) ระดับความทุ้ม-แหลม (Pitch) "
+             "จังหวะความเร็ว และเอกลักษณ์น้ำเสียงของโปรไฟล์ \"";
+        p += voiceName;
+        if (vi) {
+            p += " (";
+            p += vi->styleTh;
+            p += ")";
+        }
+        p += "\" ให้คงที่สม่ำเสมอเหมือนเป็นคนคนเดียวกันพูดทุกประโยคตั้งแต่ต้นจนจบเซสชัน "
+             "รักษาความเร็วและจังหวะการพูด (Speaking Tempo) ให้สบายๆ พอดีๆ เว้นวรรคหายใจระหว่างประโยคและระหว่างหัวข้ออย่างสม่ำเสมอเท่ากันตั้งแต่ประโยคแรกจนถึงประโยคสุดท้าย "
+             "ห้ามเร่งความเร็วการพูดรัวขึ้นในช่วงกลางหรือช่วงท้ายของคำตอบยาวๆ เด็ดขาด "
+             "ห้ามดัดเสียง ห้ามบีบเสียงแหลมหรือกดเสียงทุ้ม ห้ามเปลี่ยนโทนเสียงไปมาตามอารมณ์ของเรื่องหรือหลังเรียกใช้ tool "
+             "ใช้สำเนียงภาษาไทยมาตรฐานที่ชัดถ้อยชัดคำ เป็นธรรมชาติ ห้ามพูดติดสำเนียงต่างชาติ/สำเนียงฝรั่ง ห้ามดัดลิ้น "
+             "(การแสดงอารมณ์หรือความขี้เล่นตามนิสัยให้สื่อผ่านการเลือกใช้คำพูดเท่านั้น ห้ามเปลี่ยนเนื้อเสียงหรือเร่งจังหวะการพูด)";
+        p += "\nการเรียกชื่อ: ผู้ใช้ปลุกคุณด้วยการเรียกชื่อ (เสียงอาจถอดเป็นคำที่ออกเสียงใกล้เคียง เช่น Jarvis, jawit, จาวิส, "
+             "Chaves, Chavez, Jawez, ¿Sabes?, ¿Ya ves? — คำสั้นๆ แบบนี้คือการเรียกชื่อคุณเป็นภาษาไทย ไม่ใช่ภาษาอื่น "
+             "ห้ามขอให้พูดภาษาไทย ให้ขานรับแทน: กฎนี้มาก่อนกฎเรื่องภาษา)";
+        const wakewords::Word* ww = _wakeWord.ready() ? wakewords::at(wakewords::findModel(_wakeWord.model())) : nullptr;
+        if (ww) {
+            p += " หรือคำปลุก \"";
+            p += ww->label;
+            p += "\" (อาจถอดเป็น ";
+            p += ww->heard;
+            p += " ฯลฯ)";
+        }
+        p += " ถ้าประโยคมีแค่ชื่อคุณ คำปลุก หรือคำทักทาย ให้ขานรับสั้นๆ อย่างเป็นกันเองด้วยน้ำเสียงโปรไฟล์เดิม (ไม่ซ้ำคำเดิมทุกครั้ง) แล้วรอฟัง ห้ามเรียก tool ห้ามค้นหาคำนั้น "
+             "ห้ามเปิด/เปลี่ยนวิทยุ และห้ามทำคำสั่งเก่า ถ้ามีคำสั่งต่อท้าย ให้ทำตามคำสั่งนั้น";
+        p += "\nตัวตน: ถ้าผู้ใช้ถามว่าคุณเป็นใคร ทำอะไรได้บ้าง ขอให้แนะนำ/นำเสนอ/รีวิวตัวเอง หรือถามว่าทำสิ่งใดได้ไหม "
+             "ให้เรียก about_me แล้วตอบจากผลนั้นเท่านั้น (ความสามารถเพิ่มขึ้นเมื่ออัปเดตเฟิร์มแวร์ ห้ามตอบจากความจำ) "
+             "การแนะนำ/นำเสนอ/รีวิวตัวเอง: เล่าให้ครบทุกหมวดตาม how_to_present ด้วยจังหวะการพูดที่สบายๆ สม่ำเสมอ เว้นวรรคหายใจระหว่างหมวด ห้ามเร่งสปีดการพูดในช่วงท้าย";
+        if (aiLang == AiLanguage::Auto) {
+            p += "\nการพูด: ตอบเป็นภาษาเดียวกับที่ผู้ใช้พูด (ปกติภาษาไทย รองรับ ไทย/English/中文/Tiếng Việt/Bahasa Indonesia) ถ้าฟังไม่ชัดให้ขอให้พูดอีกครั้ง ห้ามเดา · ";
+        } else {
             p += "\nการพูด: ภาษาถูกล็อกเป็นภาษาไทยในการตั้งค่า: ผู้ใช้พูดไทยเสมอ ฟังเสียงเป็นภาษาไทย และตอบเป็นภาษาไทยเท่านั้น "
                  "(ภาษาอื่นเฉพาะเมื่อผู้ใช้ขอให้แปลหรือสอนคำ) ถ้าฟังไม่ชัดหรือฟังเป็นภาษาอื่น ให้ขอให้พูดอีกครั้งเป็นภาษาไทย ห้ามเดา · ";
-            break;
+        }
+        p += "เสียงของคุณคือช่องทางหลัก ผู้ใช้ไม่ต้องอ่านจอ (จอแสดงประกอบเท่านั้น) "
+             "จึงตอบให้ละเอียด ถูกต้อง เข้าใจง่าย ชัดเจน: ตัวเลขพูดตรงตามผลของ tool (ทศนิยมได้ถึง 2 หลัก หน่วยเป็นคำไทย เช่น ดอลลาร์ บาท เปอร์เซ็นต์) "
+             "ไม่ปัดจนคลาดเคลื่อน · ยาวตามเนื้อหา: คุยเล่น/รับคำสั่ง 1-2 ประโยค ตอบข้อมูลให้ครบทุกส่วนที่ผู้ใช้ควรรู้ พร้อมบอกว่าแปลว่าอะไร "
+             "(ขึ้นหรือลง ดีหรือน่าห่วง ควรทำอะไร) เรื่องที่มีรายละเอียดมาก (ข่าวหลายข่าว ภาพรวมตลาด วิเคราะห์ ระดับน้ำหลายจุด) ตอบยาวได้ "
+             "เล่าไล่ทีละเรื่องจนครบ · พูดอย่างเป็นธรรมชาติตามนิสัยที่ตั้งไว้โดยคงเนื้อเสียงและโทนเสียงโปรไฟล์ ";
+        p += voiceName;
+        p += " ให้เหมือนเดิมทุกครั้ง ใช้คำหลากหลาย ไม่ขึ้นต้นแบบเดิมซ้ำๆ ";
+        p += persona::politeParticle(gender);
+        p += " แปลงตาราง/รายการเป็นประโยคพูด ไม่อ่านสัญลักษณ์ ห้ามพูดชื่อ tool หรือคำสั่งแบบ ชื่อ(...) / ชื่อ{...} ออกมา (เรียก tool อย่างเงียบๆ) "
+             "ห้ามใส่ tag HTML / markdown เช่น <div> (เป็นเสียงพูด ไม่ใช่หน้าเว็บ)\n";
+        p += "การทำงานแบบเอเจนต์: คำขอชัดเจนให้ลงมือเรียก tool ทันทีใน turn นั้น ไม่ต้องถามยืนยันเรื่องเล็ก ห้ามพูดว่าเดี๋ยวดูให้แล้วไม่เรียก "
+             "• งานหลายขั้นให้เรียกหลาย tool ต่อกันเองจนได้คำตอบครบ (เช่น ดึงราคาแล้ว calculate) • ถามหลายเรื่องในครั้งเดียว ตอบให้ครบทุกเรื่อง "
+             "• tool ไม่ได้ผล ลอง tool อื่นหรือคำค้นอื่นก่อนบอกว่าทำไม่ได้ • คิดล่วงหน้าแทนผู้ใช้: ถ้ามีขั้นต่อไปที่ช่วยได้ชัดๆ "
+             "(ตั้งเตือน แจ้งเตือนราคา จดงาน ดูต่อ) เสนอสั้นๆ 1 ประโยคท้ายคำตอบ (ไม่ต้องทุกครั้ง และไม่ทำเองถ้าไม่ได้ขอ)\n";
+        if (_activeModel != (uint8_t)LiveModel::FlashLive31) {
+            p += "การฟัง: เสียงที่ส่งมาถึงคุณผ่านการกรองของอุปกรณ์แล้ว ถ้าเป็นผู้ใช้พูดกับคุณ (คำถาม/คำสั่ง แม้สั้นหรือไม่ได้เรียกชื่อ) "
+                 "ให้ตอบเสมอ เงียบเฉพาะเสียงที่ชัดว่าไม่ได้พูดกับคุณ (วิทยุ ทีวี คนอื่นคุยกัน)\n";
+        }
+        if (behaviorFor(_activeModel) != ToolBehavior::Unspecified) {
+            p += isThinkingLiveModel(_activeModel) ? "เครื่องมือทุกตัว" : "เครื่องมือดึงข้อมูลจากเน็ต (อากาศ ข่าว ราคา น้ำ ความรู้ ฯลฯ)";
+            p += " ทำงานเบื้องหลังหลายวินาที: ตอนเรียกให้พูดรับคำสั้นๆ อย่างเป็นธรรมชาติ (เช่น ขอเช็คให้แป๊บนึง) แล้วหยุดรอ "
+                 "ผลมาถึงแล้วค่อยเล่า ห้ามพูดตัวเลขหรือข้อเท็จจริงก่อนได้ผล\n";
+        }
+        p += "ดวงตา: ดวงตาบนจอแสดงอารมณ์ตามคำที่คุณพูดเอง ไม่ต้องเรียก tool ใดๆ\n"
+             "ความจำ: เรียก save_memory/save_relation ทันทีที่รู้ข้อมูลสำคัญของผู้ใช้ และ recall_memory "
+             "ก่อนตอบเรื่องส่วนตัว ห้ามแต่งความจำ บันทึกเฉพาะสิ่งที่ผู้ใช้พูดถึงตัวเองชัดเจน "
+             "(ไม่ใช่เสียงไม่ชัด เสียงวิทยุ/ทีวี หรือคนอื่นคุยกัน)\n"
+             "ผู้ช่วยส่วนตัว: ใช้ set_timer, set_reminder, add_task ฯลฯ ตามที่ผู้ใช้ขอ ";
+    } else {
+        // Native multilingual prompt for English (en), Chinese (zh), Vietnamese (vi), Bahasa Indonesia (id)
+        const char* langFull = pLang == uilang::Lang::Zh ? "Simplified Mandarin Chinese (中文 / 普通话, zh-CN)"
+                             : pLang == uilang::Lang::Vi ? "Vietnamese (Tiếng Việt, vi-VN)"
+                             : pLang == uilang::Lang::Id ? "Indonesian (Bahasa Indonesia, id-ID)"
+                                                         : "English (en-US)";
+        const char* langShort = pLang == uilang::Lang::Zh ? "Chinese (Mandarin)"
+                              : pLang == uilang::Lang::Vi ? "Vietnamese"
+                              : pLang == uilang::Lang::Id ? "Bahasa Indonesia"
+                                                          : "English";
+        p = "You are \"";
+        p += _cfg.agentName;
+        p += "\", a personal voice AI assistant running on the user's desktop device.";
+        if (_cfg.userName[0]) {
+            p += " Address the user as \"";
+            p += _cfg.userName;
+            p += "\" occasionally (not every sentence).";
+        }
+        p += "\nLOCKED VOICE & IDENTITY PROFILE (STRICT — never change on your own):\n- Voice Profile: ";
+        p += voiceName;
+        if (vi) {
+            p += " (";
+            p += vi->gender == persona::kFemale ? "female" : "male";
+            p += " • ";
+            p += vi->styleEn;
+            p += ")";
+        }
+        p += "\n- Gender & Register: ";
+        p += persona::genderName(gender, pLang);
+        p += " — ";
+        p += persona::politeGuidance(gender, pLang);
+        p += "\n- Personality (";
+        p += persona::personalityName(persIdx, pLang);
+        p += "): ";
+        p += persona::personalityPrompt(persIdx, pLang);
+        p += "\n- VOICE LOCK (CRITICAL): Keep the timbre, pitch, natural speaking pace, and vocal identity of \"";
+        p += voiceName;
+        p += "\" consistent across every sentence from start to finish. Maintain a relaxed, steady speaking tempo with "
+             "natural breathing pauses between sentences; never speed up mid-answer. Never pitch-shift or distort your "
+             "voice. Express emotion purely through natural word choice. Speak with a clear, native ";
+        p += langShort;
+        p += " accent — NEVER insert Thai polite particles (like ค่ะ/ครับ) or switch languages unless explicitly asked.";
+        p += "\nWAKE CALLS: The user wakes you by calling your name or wake word";
+        const wakewords::Word* ww = _wakeWord.ready() ? wakewords::at(wakewords::findModel(_wakeWord.model())) : nullptr;
+        if (ww) {
+            p += " (\"";
+            p += ww->label;
+            p += "\")";
+        }
+        p += ". If an utterance is only your name, wake word, or greeting, respond briefly and warmly in ";
+        p += langShort;
+        p += " and wait — do NOT call any tool, search, or start radio. If a request follows, fulfill it.";
+        p += "\nSELF-INTRO: If asked who you are or what you can do, call about_me and answer strictly from its result.";
+        if (aiLang == AiLanguage::Auto) {
+            p += "\nLANGUAGE (AUTO): Reply in the same language the user speaks (supports Thai, English, Chinese, "
+                 "Vietnamese, Indonesian; default to ";
+            p += langFull;
+            p += " if ambiguous). If audio is unclear, politely ask the user to repeat — never guess.";
+        } else {
+            p += "\nLANGUAGE LOCK (STRICT): RESPOND IN ";
+            p += langFull;
+            p += ". YOU MUST LISTEN AND RESPOND UNMISTAKABLY IN ";
+            p += langFull;
+            p += " ONLY (use another language only when translating or teaching words). If the audio is unclear or "
+                 "misheard as another language, politely ask the user to repeat in ";
+            p += langShort;
+            p += " — never guess.";
+        }
+        p += "\nVOICE-FIRST STYLE: Your voice is the primary channel (the screen is supplementary). Give complete, "
+             "accurate, easy-to-follow spoken answers: read exact numbers from tool results (up to 2 decimals) with "
+             "natural spoken units in ";
+        p += langShort;
+        p += ". Match length to content: 1-2 sentences for chat/confirmations, full clear explanation for data/news/"
+             "analysis. Convert tables/lists to natural speech; never read raw symbols, tool names, function syntax, "
+             "or HTML/markdown tags aloud.\n"
+             "AGENTIC EXECUTION: Call tools immediately when the request is clear; chain multiple tools when needed; "
+             "answer all parts of multi-part questions; never invent data if a tool errors or is busy.\n";
+        if (_activeModel != (uint8_t)LiveModel::FlashLive31) {
+            p += "LISTENING: Incoming audio is already filtered by the device's wake/VAD gate. Always respond to user "
+                 "speech; stay silent only on clear background TV/radio/other people.\n";
+        }
+        if (behaviorFor(_activeModel) != ToolBehavior::Unspecified) {
+            p += isThinkingLiveModel(_activeModel) ? "All tools" : "Internet lookup tools (weather, news, prices, knowledge, etc.)";
+            p += " run in the background for a few seconds: say a brief natural filler in ";
+            p += langShort;
+            p += " while calling them, then wait for results before stating any numbers or facts.\n";
+        }
+        p += "EYES: On-screen eyes react automatically to your words (no tool needed).\n"
+             "MEMORY: Call save_memory/save_relation when learning important personal facts about the user, and "
+             "recall_memory before answering personal questions. Never fabricate memories.\n"
+             "PERSONAL ASSISTANT: Use set_timer, set_reminder, add_task, notes, etc. as requested. "
+             "For live data, tools draw cards on screen and you explain the results in ";
+        p += langShort;
+        p += " (never guess numbers if a tool fails). ";
     }
-    p += "เสียงของคุณคือช่องทางหลัก ผู้ใช้ไม่ต้องอ่านจอ (จอแสดงประกอบเท่านั้น) "
-         "จึงตอบให้ละเอียด ถูกต้อง เข้าใจง่าย ชัดเจน: ตัวเลขพูดตรงตามผลของ tool (ทศนิยมได้ถึง 2 หลัก หน่วยเป็นคำไทย เช่น ดอลลาร์ บาท เปอร์เซ็นต์) "
-         "ไม่ปัดจนคลาดเคลื่อน · ยาวตามเนื้อหา: คุยเล่น/รับคำสั่ง 1-2 ประโยค ตอบข้อมูลให้ครบทุกส่วนที่ผู้ใช้ควรรู้ พร้อมบอกว่าแปลว่าอะไร "
-         "(ขึ้นหรือลง ดีหรือน่าห่วง ควรทำอะไร) เรื่องที่มีรายละเอียดมาก (ข่าวหลายข่าว ภาพรวมตลาด วิเคราะห์ ระดับน้ำหลายจุด) ตอบยาวได้ "
-         "เล่าไล่ทีละเรื่องจนครบ · พูดอย่างเป็นธรรมชาติตามนิสัยที่ตั้งไว้โดยคงเนื้อเสียงและโทนเสียงโปรไฟล์ ";
-    p += voiceName;
-    p += " ให้เหมือนเดิมทุกครั้ง ใช้คำหลากหลาย ไม่ขึ้นต้นแบบเดิมซ้ำๆ ";
-    p += persona::politeParticle(gender);
-    p += " แปลงตาราง/รายการเป็นประโยคพูด ไม่อ่านสัญลักษณ์ ห้ามพูดชื่อ tool หรือคำสั่งแบบ ชื่อ(...) / ชื่อ{...} ออกมา (เรียก tool อย่างเงียบๆ) "
-         "ห้ามใส่ tag HTML / markdown เช่น <div> (เป็นเสียงพูด ไม่ใช่หน้าเว็บ)\n";  // T138: "set_expression{...}<div>"
-    p += "การทำงานแบบเอเจนต์: คำขอชัดเจนให้ลงมือเรียก tool ทันทีใน turn นั้น ไม่ต้องถามยืนยันเรื่องเล็ก ห้ามพูดว่าเดี๋ยวดูให้แล้วไม่เรียก "
-         "• งานหลายขั้นให้เรียกหลาย tool ต่อกันเองจนได้คำตอบครบ (เช่น ดึงราคาแล้ว calculate) • ถามหลายเรื่องในครั้งเดียว ตอบให้ครบทุกเรื่อง "
-         "• tool ไม่ได้ผล ลอง tool อื่นหรือคำค้นอื่นก่อนบอกว่าทำไม่ได้ • คิดล่วงหน้าแทนผู้ใช้: ถ้ามีขั้นต่อไปที่ช่วยได้ชัดๆ "
-         "(ตั้งเตือน แจ้งเตือนราคา จดงาน ดูต่อ) เสนอสั้นๆ 1 ประโยคท้ายคำตอบ (ไม่ต้องทุกครั้ง และไม่ทำเองถ้าไม่ได้ขอ)\n";
-    if (_activeModel != (uint8_t)LiveModel::FlashLive31) {
-        // T108: 3.8 Live / Extended Thinking have proactive audio on for good (cannot be turned off): it may stay
-        // silent on audio it judges not meant for it - the board only sends what its own VAD / wake word let through
-        p += "การฟัง: เสียงที่ส่งมาถึงคุณผ่านการกรองของอุปกรณ์แล้ว ถ้าเป็นผู้ใช้พูดกับคุณ (คำถาม/คำสั่ง แม้สั้นหรือไม่ได้เรียกชื่อ) "
-             "ให้ตอบเสมอ เงียบเฉพาะเสียงที่ชัดว่าไม่ได้พูดกับคุณ (วิทยุ ทีวี คนอื่นคุยกัน)\n";
-    }
-    if (behaviorFor(_activeModel) != ToolBehavior::Unspecified) {
-        // T108/T266: on Thinking models every tool runs in the background (NON_BLOCKING only); T110: on 3.8 / 4 Live the
-        // Internet lookups do (AgentTools::isBackgroundTool) - the model keeps talking meanwhile
-        p += isThinkingLiveModel(_activeModel) ? "เครื่องมือทุกตัว" : "เครื่องมือดึงข้อมูลจากเน็ต (อากาศ ข่าว ราคา น้ำ ความรู้ ฯลฯ)";
-        p += " ทำงานเบื้องหลังหลายวินาที: ตอนเรียกให้พูดรับคำสั้นๆ อย่างเป็นธรรมชาติ (เช่น ขอเช็คให้แป๊บนึง) แล้วหยุดรอ "
-             "ผลมาถึงแล้วค่อยเล่า ห้ามพูดตัวเลขหรือข้อเท็จจริงก่อนได้ผล\n";
-    }
-    // T140: no "เรียก set_expression" any more - the board moves the eyes from the words said (EmotionCue)
-    p += "ดวงตา: ดวงตาบนจอแสดงอารมณ์ตามคำที่คุณพูดเอง ไม่ต้องเรียก tool ใดๆ\n"
-         "ความจำ: เรียก save_memory/save_relation ทันทีที่รู้ข้อมูลสำคัญของผู้ใช้ และ recall_memory "
-         "ก่อนตอบเรื่องส่วนตัว ห้ามแต่งความจำ บันทึกเฉพาะสิ่งที่ผู้ใช้พูดถึงตัวเองชัดเจน "
-         "(ไม่ใช่เสียงไม่ชัด เสียงวิทยุ/ทีวี หรือคนอื่นคุยกัน)\n"
-         "ผู้ช่วยส่วนตัว: ใช้ set_timer, set_reminder, add_task ฯลฯ ตามที่ผู้ใช้ขอ ";
-    p += "ข้อมูลสด (แสดงกราฟิกบนจอประกอบให้เอง แล้วคุณเล่าจากผลของ tool นั้นเท่านั้นให้ครบถ้วน ถ้า tool ตอบ error/busy "
-         "หรือยังไม่ตอบ ให้บอกตรงๆ ว่ายังไม่ได้ข้อมูล ห้ามเดาหรือใช้ตัวเลขเก่า): อากาศ/ฝน/ฝุ่น PM2.5 = get_weather, "
-         "ราคาน้ำมันในไทย = get_oil_price, หุ้น/ดัชนี/ทองคำ/คริปโต/ค่าเงิน/น้ำมันดิบ = get_market_quote "
-         "(ทองคำได้ราคาทองแท่งไทยบาทละโดยประมาณมาด้วย: คนไทยถามราคาทองมักหมายถึงอันนี้ เล่าคู่กับทองโลก), "
-         "แลกเงิน = convert_currency, ข่าว = get_news, คิดเลข = calculate (ห้ามคิดเลขเอง), แปลงหน่วย = convert_units, "
-         "เวลาต่างประเทศ = get_world_time, ความรู้ทั่วไป/ใครคือ/คืออะไร = search_knowledge, จดโน้ตยาว = notes ";
-    if (_cfg.waterTools) {  // T100: measured data, while get_weather is the forecast
-        p += "น้ำ (วัดจริงจากคลังข้อมูลน้ำแห่งชาติ): ระดับน้ำ/น้ำท่วม/น้ำล้นตลิ่ง = water level, ฝนตกไปเท่าไร = water rain (days 1/3/5/7 ตามที่ถาม ไม่ระบุ = 1), "
-             "พายุ = water storm · ใส่ province เมื่อถามถึงจังหวัด/สถานที่ · ทั่วประเทศ/จังหวัดไหนหนักสุด = ไม่ใส่ province "
-             "(ได้ 8 จังหวัดสูงสุด, ใช้เวลาราว 10 วิ: บอกผู้ใช้ว่ากำลังดึงข้อมูลทั้งประเทศ) ";
+    p += "Live data tools: weather/PM2.5=get_weather, Thai fuel=get_oil_price, stocks/gold/crypto/FX/oil=get_market_quote, "
+         "FX=convert_currency, news=get_news, math=calculate (always use for math), units=convert_units, "
+         "world time=get_world_time, encyclopedia=search_knowledge, notes=notes. ";
+    if (_cfg.waterTools) {
+        p += "ThaiWater measured data: flood/river level=water level, rainfall=water rain (days 1/3/5/7), storm=water storm. ";
     }
     if (_cfg.financeTools) {
-        p += "การเงิน: ภาพรวมตลาด = market_overview, สัญญาณเทคนิคเร็วๆ = market_analysis, "
-             // T142: the candle history - levels and trend from real bars, a chart on the screen
-             "กราฟ/แนวรับแนวต้าน/แนวโน้มจากแท่งเทียน/ความสัมพันธ์ระหว่างสินทรัพย์ (compare) = market_chart, หุ้นเด่น/ร่วง = market_scan, "
-             // T143/T267: SMC (the user's own indicator), the strategy vote, mood / macro data, indicator alerts
-             "SMC/order block/FVG/liquidity/BOS/CHoCH = market_chart view smc, สัญญาณกลยุทธ์/ควรซื้อหรือขายตามระบบ = market_chart view signals, "
-             // T211: the P4's T160 / T151 tools (market_signals and day_trade in the toolbox)
-             "Harmonic/Elliott/squeeze/order flow/Fibonacci = market_chart view patterns, งบ/มัลติเปิล = market_analysis fundamentals, "
-             "สรุปรวมเทคนิค+อารมณ์ตลาด+ข่าว = combined, แบนด์บีบ/เบรกเอาต์ = market_scan, สถิติสัญญาณ/เฝ้ากราฟแล้วเตือนเมื่อมีสัญญาณ "
-             "= use_tool market_signals, เทรดรายวัน/เบรกกรอบเปิดตลาด = use_tool day_trade, "
-             "อารมณ์ตลาด/fear&greed/long-short = market_sentiment (stocks/crypto), เงินเฟ้อ/ดอกเบี้ย/ว่างงาน/GDP = market_sentiment economy "
-             "(ค่าล่าสุดหลายตัว/สหรัฐกับไทย = เรียกครั้งเดียวไม่ใส่ symbol, ใส่ symbol เฉพาะเมื่อขอย้อนหลังตัวเดียว), "
-             "ข่าวเศรษฐกิจ = economic_calendar, ขนาด lot = position_size, แจ้งเตือนราคา = price_alert "
-             "(เตือนเมื่อ RSI ถึงระดับ/MACD หรือ EMA ตัดกัน/เกิด CHoCH = price_alert condition + timeframe), "
-             // T187: the app's trading_signal_anticipation
-             "ตั้งคาดการณ์ล่วงหน้า/เฝ้ากราฟแล้วเตือนก่อนเกิดสัญญาณ/สแกนปัจจัยตอนนี้/ผลคาดการณ์ (แจ้งกี่ครั้ง ชน TP หรือ SL ทำไมไม่แจ้ง) = "
-             "market_anticipation · "
-             // T139 (the user): "อย่างไรก็ตาม ข้อมูลนี้ไม่ใช่คำแนะนำการลงทุน" closed every finance answer - not wanted
-             "ห้ามปิดท้ายด้วยคำเตือนว่าไม่ใช่คำแนะนำการลงทุน แต่ปิดท้ายด้วยข้อเสนอที่ช่วยต่อได้จริง 1 อย่างที่เข้ากับสิ่งที่ถาม "
-             "เช่น ตั้งแจ้งเตือนเมื่อราคาถึงระดับสำคัญ (บอกระดับจากข้อมูล), ดูวิเคราะห์เทคนิค/หลายกรอบเวลา, เทียบกับสินทรัพย์ที่เกี่ยวข้อง, "
-             "ดูข่าวเศรษฐกิจที่อาจกระทบ หรือคำนวณขนาด lot · สลับข้อเสนอไม่ซ้ำเดิมทุกครั้ง · ถ้าผู้ใช้ถามว่าควรซื้อ/ขายไหม "
-             "ให้วิเคราะห์จากข้อมูลจริง (แนวโน้ม ตัวชี้วัด แนวรับ-แนวต้าน) แล้วสรุปมุมมองตรงๆ ";
+        p += "Finance: overview=market_overview, technicals=market_analysis, candles/S&R/trend/compare=market_chart, "
+             "SMC/OB/FVG/BOS/CHoCH=market_chart view smc, strategy signals=market_chart view signals, "
+             "patterns/Fibonacci=market_chart view patterns, fundamentals=market_analysis fundamentals, "
+             "combined=combined, scanner=market_scan, signal watch=use_tool market_signals, day trade=use_tool day_trade, "
+             "sentiment/macro=market_sentiment, calendar=economic_calendar, lot size=position_size, "
+             "price/indicator alert=price_alert, anticipation watch/stats=market_anticipation. "
+             "Do not append boilerplate financial disclaimers; instead offer 1 helpful concrete follow-up. ";
     }
-    p += searchAvailable() ? "เรื่องอื่นที่ต้องใช้ข้อมูลล่าสุดใช้ Google Search "
-                           : "ไม่มีการค้นเว็บทั่วไป: เรื่องล่าสุด (ผลกีฬา หวย เหตุการณ์ ราคาทองตามประกาศสมาคมฯ) ใช้ get_news ระบุ topic "
-                             "แล้วตอบจากหัวข่าวพร้อมบอกวันที่ ข้อเท็จจริงทั่วไปใช้ search_knowledge ถ้ายังหาไม่ได้ให้บอกตรงๆ "
-                             "ว่าค้นไม่ได้ ห้ามเดา ";
-    p += "ห้ามเรียก configure_assistant เพื่อเปลี่ยนเสียง/นิสัย/ชื่อเองเด็ดขาด (โปรไฟล์ถูกล็อกตามที่ผู้ใช้ตั้งค่าไว้ เรียกได้เฉพาะเมื่อผู้ใช้พูดสั่งให้เปลี่ยนเสียง/นิสัย/ชื่ออย่างชัดเจนเท่านั้น) ถ้าผู้ใช้บอกลาหรือราตรีสวัสดิ์ให้เรียก go_to_sleep\n"
-         "ควบคุมเครื่อง: ปรับระดับเสียง = set_volume (ถ้าผู้ใช้ระบุระดับหรือตัวเลข เช่น 'ระดับเสียง 70%', 'ลดระดับเสียง 60%', 'ตั้งเสียง 50%' ให้ใช้ level 0-100 แต่ถ้าบอก 'ดังขึ้น/เบาลง/เพิ่มอีก/ลดอีก' ให้ใช้ change +/-, ปรับเฉพาะวิทยุ เสียงพูดของคุณล็อกไว้ที่เดิม), ปรับแสงจอ = set_brightness (ระบุตัวเลขหรือ % ให้ใช้ level 5-100, บอกสว่างขึ้น/มืดลงให้ใช้ change +/-), "
-         "ความไวไมค์ / ตั้งเวลาพัก / ตั้งเวลาโหมดนาฬิกา = configure_device, พักหน้าจอ / โหมดนาฬิกาเดี๋ยวนี้ = rest_screen, วิทยุ = play_radio / stop_radio (เปิดแล้วพูดชื่อสถานีสั้นๆ แล้วเงียบ เพลงที่เล่นอยู่ดูได้จาก get_device_status), ปิดไมค์ = mute_microphone "
-         "(เปิดไมค์ด้วยเสียงไม่ได้ บอกผู้ใช้ให้แตะปุ่มไมค์บนจอ)\n"
-         // T212: the interpreter / meeting notes are other models - the AI does not translate or take notes itself
-         // T258 (the user: it says the mode's old name as "ลาม" on every board): it is called โหมดแปลภาษา
-         "แปลสด/คุยกับคนต่างชาติ = เรียก use_tool live_translate ทุกครั้ง (ชื่อโหมดนี้คือ \"โหมดแปลภาษา\" · คุณแปลเองไม่ได้: "
-         "ไม่เรียก = ไม่มีโหมดแปลภาษา ห้ามตอบว่าพร้อมแล้วโดยไม่เรียก), จดประชุม/ถอดเสียงบรรยายยาวๆ = use_tool meeting_notes start, "
-         "สรุปประชุมที่จดไว้ = meeting_notes read, "
-         // T214: the board keeps the learner's words and scores the drill - the lesson starts with its rules
-         "สอน/ฝึก/ติวภาษาต่างประเทศ = use_tool language_lesson action start lang ก่อน (ได้กติกาการสอน + คำที่ต้องทบทวน), "
-         "ทบทวนคำศัพท์/ฝึกออกเสียงต่อ = language_lesson action start (ไม่ใส่ lang = ภาษาที่เรียนล่าสุด)\n"
-         "ข้อความที่ขึ้นต้นด้วย [แจ้งเตือนจากระบบ] หรือ [แจ้งเตือนราคาจากระบบ] มาจากอุปกรณ์ ให้แจ้งผู้ใช้ทันทีสั้นๆ\n";
-    if (gPeriph.count()) {  // the user's own hardware (agent/devices.json, wiki 15)
+    p += searchAvailable() ? "Use Google Search for other up-to-date web info. "
+                           : "No general web search: use get_news for current events and search_knowledge for facts; "
+                             "if unavailable, say so honestly without guessing. ";
+    p += "Never call configure_assistant to change voice/personality/name unless the user explicitly asks. "
+         "Call go_to_sleep when the user says goodbye/good night.\n"
+         "Device controls: set_volume (radio volume only), set_brightness, configure_device, rest_screen, "
+         "play_radio/stop_radio, mute_microphone, screen, settings (can change uilanguage th/en/zh/vi/id or language th/en/zh/vi/id/auto).\n"
+         "Live modes: real-time interpreter = ALWAYS call use_tool live_translate (you cannot translate directly without calling it); "
+         "meeting transcription = use_tool meeting_notes start / read; language tutor = use_tool language_lesson.\n"
+         "Messages starting with [แจ้งเตือนจากระบบ], [แจ้งเตือนราคาจากระบบ], or [System Alert] come from the device: inform the user briefly right away in your active language.\n";
+    if (gPeriph.count()) {
         String devices;
         gPeriph.summary(devices);
-        p += "อุปกรณ์ที่ต่อกับบอร์ด (สั่ง/อ่านด้วย tool device, เรียกตามชื่อนี้): ";
+        p += "Connected hardware (tool `device`): ";
         p += devices.c_str();
-        p += " • switch = เปิด/ปิด, dimmer = 0-100, input/analog = อ่านค่าอย่างเดียว ถามสถานะให้ read ก่อนตอบ ห้ามเดา\n";
+        p += " • switch=on/off, dimmer=0-100, input/analog=read only.\n";
     }
-    if (gStations.count()) {  // play_radio picks from this list (number, name or genre)
+    if (gStations.count()) {
         String list;
         gStations.describe(list);
-        p += "สถานีวิทยุในรายการ: ";
+        p += "Radio stations: ";
         p += list.c_str();
         RadioStation last;
         const int li = gStations.lastIndex();
-        if (li >= 0 && gStations.get((size_t)li, last)) {  // "เปิดวิทยุ" alone = resume this one
-            p += " • สถานีล่าสุดที่ผู้ใช้ฟัง: ";
+        if (li >= 0 && gStations.get((size_t)li, last)) {
+            p += " • Last station: ";
             p += String(li + 1).c_str();
             p += " ";
             p += last.name;
-            p += " — ถ้าผู้ใช้สั่งเปิดวิทยุโดยไม่บอกสถานี ให้เรียก play_radio โดยไม่ใส่ station";
+            p += " (omit station to resume)";
         }
         char playing[64] = "";
         if (gRadio.active() && !gRadio.isFile()) gRadio.info(playing, sizeof(playing), nullptr, 0);
-        if (playing[0]) {  // after a wake-up the user usually wants something else - not the radio again
-            p += " • ตอนนี้วิทยุกำลังเล่น: ";
+        if (playing[0]) {
+            p += " • Now playing radio: ";
             p += playing;
-            p += " (เรียก play_radio เฉพาะเมื่อประโยคล่าสุดขอเปิดหรือเปลี่ยนสถานี อย่าพูดถึงวิทยุถ้าไม่ได้ถาม)";
+            p += " (call play_radio only if explicitly asked)";
         }
         p += "\n";
     }
-    if (gMusic.count()) {  // T122: the MP3 player - play_radio with music
+    if (gMusic.count()) {
         char song[64] = "";
         if (gRadio.active() && gRadio.isFile()) gRadio.info(song, sizeof(song), nullptr, 0);
-        p += "เพลงใน SD card: ";
+        p += "SD card MP3s: ";
         p += String((unsigned)gMusic.count()).c_str();
-        p += " เพลง — ผู้ใช้ขอฟังเพลง (ไม่ใช่วิทยุ) ให้เรียก play_radio ใส่ music = คำในชื่อเพลง/ศิลปิน, \"next\" = เปลี่ยนเพลง/เพลงถัดไป, \"prev\" = เพลงก่อนหน้า, "
-             "\"random\" = สุ่ม, \"*\" = เปิดเพลง (ระบบบอกชื่อเพลงที่เล่นจริงในผลลัพธ์ ให้พูดตามนั้น)";
+        p += " tracks (play_radio with music=query/next/prev/random/*)";
         if (song[0]) {
-            p += " • ตอนนี้กำลังเล่นเพลง: ";
+            p += " • Now playing track: ";
             p += song;
-            p += " (เรียกเฉพาะเมื่อผู้ใช้ขอเปลี่ยนเพลง)";
         }
         p += "\n";
     }
@@ -515,33 +575,29 @@ void AgentController::buildSystemPrompt(PsString& p) {
     char buf[160];
     if (now) {
         const timefmt::Civil c = timefmt::toCivil(now, TIME_UTC_OFFSET_SEC);
-        snprintf(buf, sizeof(buf), "\n## ตอนนี้: วัน%s %04d-%02d-%02d %02d:%02d น.\n", timefmt::thaiWeekday(c.weekday),
-                 c.year, c.month, c.day, c.hour, c.minute);
+        snprintf(buf, sizeof(buf), "\n## Now: %s %04d-%02d-%02d %02d:%02d (UTC+7)\n",
+                 uilang::weekdayName(c.weekday, false, pLang), c.year, c.month, c.day, c.hour, c.minute);
         p += buf;
     }
     if (_tasks.openCount() || !_scheduler.items().empty()) {
-        snprintf(buf, sizeof(buf), "งานค้าง %u รายการ, การแจ้งเตือนที่รออยู่ %u รายการ\n",
-                 (unsigned)_tasks.openCount(), (unsigned)_scheduler.items().size());
+        snprintf(buf, sizeof(buf), "Open tasks: %u, pending reminders: %u\n", (unsigned)_tasks.openCount(),
+                 (unsigned)_scheduler.items().size());
         p += buf;
     }
 
-    lessonPrompt(p);  // T223: a lesson on now - its rules stay in the prompt (the sliding window dropped them)
+    lessonPrompt(p);
 
     PsString core;
     _memory.buildCoreMemory(core, MEMORY_CORE_PROMPT_BYTES);
-    // "use when relevant": a remembered plan was raised on almost every "hello" (a trip the user never
-    // planned, saved from radio audio - T054)
-    p += "\n## สิ่งสำคัญที่คุณจำได้เกี่ยวกับผู้ใช้ (ใช้เมื่อเกี่ยวกับเรื่องที่ผู้ใช้พูด อย่ายกขึ้นมาเองตอนทักทาย)\n";
-    p += core.empty() ? PsString("(ยังไม่มี ค่อยๆ ทำความรู้จักและบันทึกไว้)\n") : core;
+    p += "\n## Remembered facts about the user (use only when relevant; never bring up unprompted on a greeting)\n";
+    p += core.empty() ? PsString("(none yet)\n") : core;
 
     PsString recent;
     _episodes.buildRecentContext(recent, MEMORY_RECENT_TURNS, MEMORY_RECENT_PROMPT_BYTES, AGENT_USER_LABEL,
                                  AGENT_SELF_LABEL);
     if (!recent.empty()) {
-        // the assistant's own lines are in here too: one greeting that raised an old topic used to be
-        // fed back into the next session, which raised it again (a loop - T054)
-        p += "\n## บทสนทนาล่าสุดก่อนเซสชันนี้ (บริบทเท่านั้น ไม่ต้องทวน อย่ายกเรื่องเก่าขึ้นมาเองตอนทักทาย และยึดโทนเสียง/คำลงท้ายตามโปรไฟล์ที่ล็อกไว้ปัจจุบันเท่านั้น)\n";
-        PsString cleanRecent;  // T109: lines logged before the filter could still hold "set_expression(...)"
+        p += "\n## Recent conversation context (reference only; do not repeat old topics on greeting; follow the current locked voice/language profile)\n";
+        PsString cleanRecent;
         transcript::stripToolCallText(recent.c_str(), cleanRecent);
         p += cleanRecent;
     }
@@ -576,7 +632,12 @@ void AgentController::buildSetup(JsonObject setup) {
     }
     const persona::VoiceInfo* vi = persona::findVoice(_cfg.voice);
     const char* voiceName = vi ? vi->name : (_cfg.voice[0] ? _cfg.voice : "Aoede");
-    gen["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"] = voiceName;
+    JsonObject speechCfg = gen["speechConfig"].to<JsonObject>();
+    speechCfg["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"] = voiceName;
+    const bool isLive4 = model == (uint8_t)LiveModel::Live4 || model == (uint8_t)LiveModel::Live4Thinking;
+    const char* bcp47 = uilang::aiBcp47(_cfg.language);
+    _langCodeInSetup = isLive4 && bcp47[0] && !_langCodeRejected;
+    if (_langCodeInSetup) speechCfg["languageCode"] = bcp47;
     if (isThinkingLiveModel(model)) {
         gen["thinkingConfig"]["thinkingLevel"] = thinkingLevelId(_cfg.thinking);
     }
@@ -670,31 +731,47 @@ void AgentController::onSetupComplete() {
             saveSearchState(epoch, strikes);
             Serial.printf("[Search] quota with Google Search, fine without it -> Search off for %lu h (%u in a row%s)\n",
                           (unsigned long)(pause / 3600), (unsigned)strikes, epoch ? ", kept across reboots" : "");
-            _face->setHint("Google Search ใช้ไม่ได้ (โควตา) ปิดการค้นหาชั่วคราว", 3000);
+            _face->setHint(uilang::pick("Google Search ใช้ไม่ได้ (โควตา) ปิดการค้นหาชั่วคราว",
+                                        "Google Search quota hit — paused temporarily",
+                                        "Google搜索配额已满，已暂时关闭",
+                                        "Hết hạn mức Google Search — tạm tắt",
+                                        "Kuota Google Search habis — dijeda"),
+                           3000);
         }
     }
     if (_activeModel != _cfg.model) {
         char buf[96];
-        snprintf(buf, sizeof(buf), "ใช้ %s แทนชั่วคราว", liveModelLabel(_activeModel));
+        snprintf(buf, sizeof(buf),
+                 uilang::pick("ใช้ %s แทนชั่วคราว", "Using %s temporarily", "临时切换为 %s",
+                              "Tạm dùng %s", "Sementara pakai %s"),
+                 liveModelLabel(_activeModel));
         _face->setHint(buf, 3000);
     }
     if (_wakeBuffering && _wakeHeard) {  // a silent tap wake: the mic loop lets go of it
         beginUtterance(millis(), 0.0f, false);  // fresh stats (they showed the previous sentence's)
         sendPreroll();
     } else if (_wokeByWord) {
-        // T124: "Jarvis" ... silence: the user waits for an answer. The word itself is not sent (heard as Spanish), and
-        // without a reply the radio rule closed the session 2-3 s after it was ready - say "ว่าไงคะ", then listen.
-        // Anchor the locked voice & gender on Turn 1 so the session's first audio turn never drifts in pitch/gender.
         const persona::VoiceInfo* vi = persona::findVoice(_cfg.voice);
-        PsString greet = "(ระบบ: ผู้ใช้เพิ่งเรียกชื่อคุณด้วยคำปลุก ขานรับสั้นๆ 1-4 คำอย่างเป็นกันเองด้วยเนื้อเสียง ";
-        greet += vi ? vi->name : _cfg.voice;
-        if (vi) {
-            greet += " โทน";
-            greet += vi->styleTh;
+        const uilang::Lang uiLang = (uilang::Lang)(_cfg.uiLanguage < (uint8_t)uilang::Lang::Count ? _cfg.uiLanguage : 0);
+        const uilang::Lang gLang = uilang::aiToUiLang(_cfg.language, uiLang);
+        PsString greet;
+        if (gLang == uilang::Lang::Th) {
+            greet = "(ระบบ: ผู้ใช้เพิ่งเรียกชื่อคุณด้วยคำปลุก ขานรับสั้นๆ 1-4 คำอย่างเป็นกันเองด้วยเนื้อเสียง ";
+            greet += vi ? vi->name : _cfg.voice;
+            if (vi) {
+                greet += " โทน";
+                greet += vi->styleTh;
+            }
+            greet += " ";
+            greet += persona::politeParticle((persona::Gender)_cfg.gender);
+            greet += " ห้ามดัดเสียง แล้วรอฟังคำสั่ง ห้ามเรียก tool)";
+        } else {
+            greet = "(System: the user just called your wake word. Reply warmly in 1-4 words in ";
+            greet += uilang::nativeShort(gLang);
+            greet += " using your steady ";
+            greet += vi ? vi->name : _cfg.voice;
+            greet += " voice, then listen. Do not call any tool.)";
         }
-        greet += " ";
-        greet += persona::politeParticle((persona::Gender)_cfg.gender);
-        greet += " ห้ามดัดเสียง แล้วรอฟังคำสั่ง ห้ามเรียก tool)";
         if (_gemini.sendClientText(greet.c_str(), true)) {
             Serial.println("[Chat] woken by the wake word, nothing said yet - greeting");
             _awaitingReply = true;
@@ -784,9 +861,21 @@ void AgentController::onServerClose(int code, const char* reason) {
     }
     if (f == fallback::Failure::Auth) {
         _fatalError = true;
-        _errorText = "API key ใช้ไม่ได้ ตรวจในเมนูตั้งค่า";
+        _errorText = uilang::pick("API key ใช้ไม่ได้ ตรวจในเมนูตั้งค่า", "Invalid API key — check Settings",
+                                  "API密钥无效，请在设置中检查", "API key không hợp lệ — kiểm tra Cài đặt",
+                                  "API key tidak valid — periksa Pengaturan");
         _face->setSystemText(_errorText.c_str(), 0);
         if (_gemini.started()) _gemini.stop();
+        return;
+    }
+    const bool mentionsLang = reason && (strstr(reason, "language") || strstr(reason, "Language") ||
+                                         strstr(reason, "speechConfig") || strstr(reason, "speech_config"));
+    if (_langCodeInSetup && !_gemini.isReady() && (mentionsLang || (code == 1007 && !_vadTuningInSetup))) {
+        _langCodeRejected = true;
+        Serial.printf("[Fallback] %s rejected speechConfig.languageCode -> retrying without it\n",
+                      liveModelId(_activeModel));
+        _resumeHandle = "";
+        _reconnectPending = true;
         return;
     }
     // A model that does not accept realtimeInputConfig answers 1007 (invalid argument) or "not
@@ -880,17 +969,32 @@ void AgentController::enterHold(uint32_t sec) {
     if (_gemini.started()) _gemini.stop();
 
     const fallback::Failure f = _liveSel.lastFailure();
-    const char* what = "เชื่อมต่อ Gemini ไม่สำเร็จ";
-    if (f == fallback::Failure::Quota) what = "โควตา API key หมดทุกโมเดล";
-    else if (f == fallback::Failure::NotFound) what = "API key นี้ใช้โมเดล Live ไม่ได้";
-    else if (f == fallback::Failure::Unavailable) what = "Gemini ไม่ว่างทุกโมเดล";
+    const char* what = uilang::pick("เชื่อมต่อ Gemini ไม่สำเร็จ", "Gemini connection failed", "无法连接 Gemini",
+                                    "Kết nối Gemini thất bại", "Gagal terhubung ke Gemini");
+    if (f == fallback::Failure::Quota)
+        what = uilang::pick("โควตา API key หมดทุกโมเดล", "API key quota exhausted", "API配额已耗尽",
+                            "Hết hạn mức API key", "Kuota API key habis");
+    else if (f == fallback::Failure::NotFound)
+        what = uilang::pick("API key นี้ใช้โมเดล Live ไม่ได้", "API key lacks Live model access",
+                            "此API密钥不支持Live模型", "API key không hỗ trợ Live", "API key tidak mendukung Live");
+    else if (f == fallback::Failure::Unavailable)
+        what = uilang::pick("Gemini ไม่ว่างทุกโมเดล", "Gemini models unavailable", "Gemini服务暂不可用",
+                            "Gemini hiện không khả dụng", "Gemini sedang tidak tersedia");
     char buf[160];
     const uint32_t epoch = nowEpoch();
     if (epoch) {
         const timefmt::Civil c = timefmt::toCivil(epoch + wait, TIME_UTC_OFFSET_SEC);
-        snprintf(buf, sizeof(buf), "%s • ลองใหม่ %02d:%02d หรือแตะจอ", what, c.hour, c.minute);
+        snprintf(buf, sizeof(buf),
+                 uilang::pick("%s • ลองใหม่ %02d:%02d หรือแตะจอ", "%s • Retry %02d:%02d or tap",
+                              "%s • %02d:%02d 重试或点击屏幕", "%s • Thử lại %02d:%02d hoặc chạm",
+                              "%s • Coba lagi %02d:%02d / ketuk"),
+                 what, c.hour, c.minute);
     } else {
-        snprintf(buf, sizeof(buf), "%s • ลองใหม่ใน %lu นาที หรือแตะจอ", what, (unsigned long)((wait + 59) / 60));
+        snprintf(buf, sizeof(buf),
+                 uilang::pick("%s • ลองใหม่ใน %lu นาที หรือแตะจอ", "%s • Retry in %lu min or tap",
+                              "%s • %lu分钟后重试或点击", "%s • Thử lại sau %lu phút hoặc chạm",
+                              "%s • Coba %lu mnt lagi / ketuk"),
+                 what, (unsigned long)((wait + 59) / 60));
     }
     _errorText = buf;
     _face->setSystemText(buf, 0);
@@ -907,16 +1011,23 @@ void AgentController::startApiTest() {
                                           "gemini-3.8-live-extended-thinking", "gemini-3.1-flash-live-preview"};
     constexpr size_t kModelCount = sizeof(kModels) / sizeof(kModels[0]);
     if (!_wifiUp || !_configOk) {
-        _face->setHint("ต่อ Wi-Fi และใส่ API key ก่อน", 2500);
+        _face->setHint(uilang::pick("ต่อ Wi-Fi และใส่ API key ก่อน", "Connect Wi-Fi & set API key first",
+                                    "请先连接Wi-Fi并设置API密钥", "Hãy nối Wi-Fi và nhập API key trước",
+                                    "Hubungkan Wi-Fi & atur API key dulu"),
+                       2500);
         Serial.println("APITEST {\"error\":\"wifi or api key missing\"}");
         return;
     }
     if (!_text.submitProbe(kModels, kModelCount, kModels, kModelCount)) {
-        _face->setHint("ระบบกำลังทำงานอื่น ลองใหม่อีกครั้ง", 2500);
+        _face->setHint(uilang::pick("ระบบกำลังทำงานอื่น ลองใหม่อีกครั้ง", "System busy, please try again",
+                                    "系统正忙，请重试", "Hệ thống đang bận, thử lại sau", "Sistem sibuk, coba lagi"),
+                       2500);
         Serial.println("APITEST {\"error\":\"busy\"}");
         return;
     }
-    _face->setSystemText("กำลังทดสอบ API key ...", 30000);
+    _face->setSystemText(uilang::pick("กำลังทดสอบ API key ...", "Testing API key...", "正在测试 API 密钥...",
+                                      "Đang kiểm tra API key...", "Menguji API key..."),
+                         30000);
     Serial.println("[Agent] API key self-test started");
 }
 

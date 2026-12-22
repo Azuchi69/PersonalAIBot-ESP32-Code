@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "../util/PsramAlloc.h"
+#include "../util/UiLang.h"
 #include "../util/Utf8.h"
 
 KeyboardScreen gKeyboard;
@@ -46,9 +47,9 @@ void KeyboardScreen::open(const Options& opt, std::function<void(const String&)>
     _reveal = !opt.password;
     _page = EN;
     if (!opt.asciiOnly && !opt.password) {
-        // Start on Thai if the existing text is Thai
-        for (size_t i = 0; i < _text.length(); i++) {
-            if ((uint8_t)_text[i] >= 0xE0) {
+        // Start on Thai if the existing text has Thai characters (U+0E00..U+0E7F = E0 B8/B9 ..)
+        for (size_t i = 0; i + 1 < _text.length(); i++) {
+            if ((uint8_t)_text[i] == 0xE0 && ((uint8_t)_text[i + 1] == 0xB8 || (uint8_t)_text[i + 1] == 0xB9)) {
                 _page = TH1;
                 break;
             }
@@ -103,8 +104,9 @@ void KeyboardScreen::buildKeys() {
         {"ก-ฝ", K_PAGE, (uint8_t)TH1, 42, true},
         {"พ-ฮ", K_PAGE, (uint8_t)TH2, 42, true},
         {"สระ", K_PAGE, (uint8_t)TH3, 42, true},
-        {UiManager::kSquarePanel ? "เว้น" : "เว้นวรรค", K_SPACE, 0, 54, false},  // T230: 40 px on the 240 panel
-        {"ตกลง", K_OK, 0, 58, false},
+        {UiManager::kSquarePanel ? uilang::tr(uilang::S::KeySpaceShort) : uilang::tr(uilang::S::KeySpace), K_SPACE, 0,
+         54, false},  // T230: 40 px on the 240 panel
+        {uilang::tr(uilang::S::KeyOk), K_OK, 0, 58, false},
     };
     int x = 0;
     int extra = 0;
@@ -285,7 +287,10 @@ void KeyboardScreen::draw(LGFX_Sprite& c) {
         c.fillRect(cxp, kFieldY + 8, 2, kFieldH - 16, ui::ACCENT);
     }
     if (_opt.password) {
-        gUi.drawButton(c, ui::W - 68, kFieldY + 5, 60, kFieldH - 10, _reveal ? "ซ่อน" : "แสดง", ui::PANEL_HI);
+        gUi.drawButton(c, ui::W - 68, kFieldY + 5, 60, kFieldH - 10,
+                       _reveal ? uilang::pick("ซ่อน", "Hide", "隐藏", "Ẩn", "Tutup")
+                               : uilang::pick("แสดง", "Show", "显示", "Hiện", "Lihat"),
+                       ui::PANEL_HI);
     }
     // byte counter (limits are in bytes; Thai characters take 3)
     char cnt[16];

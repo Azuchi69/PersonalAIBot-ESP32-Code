@@ -20,12 +20,12 @@
 class KeySettingsScreen : public Screen {
 public:
     struct Item {
-        const char* label;                     // the setting's name (Thai)
+        std::function<const char*()> label;    // the setting's name (localized live)
         std::function<String()> value;         // what it is now
         std::function<void()> change;          // two presses: the next value; nullptr = shown only
         std::function<String()> note;          // a small line under the value (optional)
-        // what two presses do right now, shown in the key line ("กด 2 = <it>"); nullptr text = nothing now
-        // (e.g. while a firmware download runs). Optional: without it, two presses "เปลี่ยน" (change).
+        // what two presses do right now, shown in the key line; nullptr text = nothing now
+        // (e.g. while a firmware download runs). Optional: without it, two presses "change".
         std::function<const char*()> action;
     };
 
@@ -36,7 +36,7 @@ public:
     void change();
     int index() const { return _index; }
     int count() const { return (int)_items.size(); }
-    const char* label() const { return _items.empty() ? "" : _items[_index].label; }
+    const char* label() const { return _items.empty() || !_items[_index].label ? "" : _items[_index].label(); }
     String value() const { return _items.empty() || !_items[_index].value ? String() : _items[_index].value(); }
 
     void onEnter() override;

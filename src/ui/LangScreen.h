@@ -67,9 +67,10 @@ private:
     Page _lastMode = Page::Interpreter;  // the mode page seen last (opened again there without the tiles page)
     int _pickPage = 0;                // the picker's page
     uint8_t _pickSlot = 0;            // 0 my language, 1 the other side, 2 the lesson's
-    char _mine[12] = "th";
-    char _other[12] = "en";
+    char _mine[12] = "";
+    char _other[12] = "";
     char _lessonLang[12] = "";
+    bool _userPickedPair = false;
     UiLiveState _st;
     UiLiveState::Mode _lastLive = UiLiveState::None;  // a mode that starts brings its page up (once)
     uint32_t _now = 0;

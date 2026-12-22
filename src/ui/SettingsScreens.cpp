@@ -26,8 +26,11 @@
 #include "../audio/RadioPlayer.h"
 #include "../util/PsramAlloc.h"
 #include "../util/AnticStats.h"
+#include "../util/UiLang.h"
 
 namespace {
+
+using uilang::S;
 
 ListScreen gMenu;
 ListScreen gPicker;
@@ -49,15 +52,15 @@ uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
 
 String maskKey(const char* key) {
     const size_t n = strlen(key);
-    if (n == 0) return "ยังไม่ตั้ง";
+    if (n == 0) return uilang::tr(S::NotSet);
     if (n < 10) return "****";
     return String(key).substring(0, 4) + "..." + String(key).substring(n - 4);
 }
 
 const char* sleepLabel(uint8_t m) {
-    static char buf[24];
-    if (m == 0) return "ไม่พัก";
-    snprintf(buf, sizeof(buf), "%u นาที", m);
+    static char buf[32];
+    if (m == 0) return uilang::tr(S::SleepNever);
+    snprintf(buf, sizeof(buf), "%u %s", (unsigned)m, uilang::tr(S::Minutes));
     return buf;
 }
 
@@ -68,11 +71,11 @@ void markCustom(SettingsData& d) { strncpy(d.profile, "custom", sizeof(d.profile
 // ------------------------------------------------------------
 
 void openProfiles() {
-    gPicker.setup("โปรไฟล์ผู้ช่วย", [](ListScreen& l) {
+    gPicker.setup(uilang::tr(S::ProfileTitle), [](ListScreen& l) {
         const SettingsData s = gSettings.get();
         for (size_t i = 0; i < persona::kProfileCount; i++) {
             const persona::Profile& p = persona::kProfiles[i];
-            ListScreen::Item& it = l.add(p.agentName, p.summaryTh, [id = p.id]() {
+            ListScreen::Item& it = l.add(p.agentName, persona::profileSummary(i), [id = p.id]() {
                 gSettings.update([&](SettingsData& d) { Settings::applyProfile(d, id); });
                 gUi.pop();
             });
@@ -86,12 +89,14 @@ void openProfiles() {
 }
 
 void openVoices() {
-    gPicker.setup("เสียงพูด (30 เสียง)", [](ListScreen& l) {
+    gPicker.setup(uilang::tr(S::VoicesTitle), [](ListScreen& l) {
         const SettingsData s = gSettings.get();
         int sel = 0;
         for (size_t i = 0; i < persona::kVoiceCount; i++) {
             const persona::VoiceInfo& v = persona::kVoices[i];
-            String value = String(v.gender == persona::kFemale ? "หญิง • " : "ชาย • ") + v.styleTh;
+            const char* gStr = v.gender == persona::kFemale ? uilang::tr(S::GenderFemaleShort)
+                                                            : uilang::tr(S::GenderMaleShort);
+            String value = String(gStr) + " • " + persona::voiceStyle(v);
             ListScreen::Item& it = l.add(v.name, value, [name = v.name]() {
                 gSettings.update([&](SettingsData& d) {
                     strncpy(d.voice, name, sizeof(d.voice) - 1);
@@ -110,10 +115,10 @@ void openVoices() {
 }
 
 void openPersonalities() {
-    gPicker.setup("นิสัย", [](ListScreen& l) {
+    gPicker.setup(uilang::tr(S::PersonalityTitle), [](ListScreen& l) {
         const SettingsData s = gSettings.get();
         for (size_t i = 0; i < persona::kPersonalityCount; i++) {
-            ListScreen::Item& it = l.add(persona::kPersonalities[i].nameTh, "", [i]() {
+            ListScreen::Item& it = l.add(persona::personalityName(i), "", [i]() {
                 gSettings.update([&](SettingsData& d) {
                     d.personality = (uint8_t)i;
                     markCustom(d);
@@ -127,10 +132,10 @@ void openPersonalities() {
 }
 
 void openGender() {
-    gPicker.setup("เพศ / คำลงท้าย", [](ListScreen& l) {
+    gPicker.setup(uilang::tr(S::GenderTitle), [](ListScreen& l) {
         const SettingsData s = gSettings.get();
         for (uint8_t g = 0; g < persona::kGenderCount; g++) {
-            ListScreen::Item& it = l.add(persona::genderNameTh((persona::Gender)g), "", [g]() {
+            ListScreen::Item& it = l.add(persona::genderName((persona::Gender)g), "", [g]() {
                 gSettings.update([&](SettingsData& d) {
                     d.gender = g;
                     markCustom(d);
@@ -144,11 +149,11 @@ void openGender() {
 }
 
 void openEyeColors() {
-    gPicker.setup("สีดวงตา", [](ListScreen& l) {
+    gPicker.setup(uilang::tr(S::EyeColorTitle), [](ListScreen& l) {
         const SettingsData s = gSettings.get();
         for (size_t i = 0; i < persona::kEyeColorCount; i++) {
             const persona::EyeColor& c = persona::kEyeColors[i];
-            ListScreen::Item& it = l.add(c.nameTh, "", [i]() {
+            ListScreen::Item& it = l.add(persona::eyeColorName(i), "", [i]() {
                 gSettings.update([&](SettingsData& d) { d.eyeColor = (uint8_t)i; });
                 gUi.pop();
             });
@@ -161,14 +166,12 @@ void openEyeColors() {
 }
 
 void openModels() {
-    gPicker.setup("โมเดล AI (Live API)", [](ListScreen& l) {
+    gPicker.setup(uilang::tr(S::AiModelTitle), [](ListScreen& l) {
         const SettingsData s = gSettings.get();
-        static const char* const notes[] = {"เร็ว เสถียร ใช้ tool แบบรอผล", "3.8 คิดลึก (tool เบื้องหลัง)",
-                                            "รุ่นเก่า ไม่มี proactive audio", "ใหม่ล่าสุด เร็วมาก (>3x) แนะนำ",
-                                            "4 Live คิดลึก (tool เบื้องหลัง)"};
-        static_assert(sizeof(notes) / sizeof(notes[0]) == (size_t)LiveModel::Count, "notes size mismatch");
+        static const S kNotes[] = {S::ModelNote0, S::ModelNote1, S::ModelNote2, S::ModelNote3, S::ModelNote4};
+        static_assert(sizeof(kNotes) / sizeof(kNotes[0]) == (size_t)LiveModel::Count, "notes size mismatch");
         for (uint8_t m = 0; m < (uint8_t)LiveModel::Count; m++) {
-            ListScreen::Item& it = l.add(liveModelLabel(m), notes[m], [m]() {
+            ListScreen::Item& it = l.add(liveModelLabel(m), uilang::tr(kNotes[m]), [m]() {
                 gSettings.update([&](SettingsData& d) { d.model = m; });
                 gUi.pop();
             });
@@ -198,14 +201,15 @@ void openNumberPicker(const char* title, int from, int to, int step, int current
 }
 
 void openSleep() {
-    gPicker.setup("พักเมื่อเงียบ", [](ListScreen& l) {
+    gPicker.setup(uilang::tr(S::SleepTitle), [](ListScreen& l) {
         const SettingsData s = gSettings.get();
         static const uint8_t opts[] = {1, 3, 5, 10, 30, 0};
         for (uint8_t m : opts) {
-            ListScreen::Item& it = l.add(sleepLabel(m), m ? "ประหยัดโทเคน" : "ฟังตลอด", [m]() {
-                gSettings.update([&](SettingsData& d) { d.sleepMinutes = m; });
-                gUi.pop();
-            });
+            ListScreen::Item& it =
+                l.add(sleepLabel(m), m ? uilang::tr(S::SleepSaveTokens) : uilang::tr(S::SleepAlwaysOn), [m]() {
+                    gSettings.update([&](SettingsData& d) { d.sleepMinutes = m; });
+                    gUi.pop();
+                });
             it.checked = s.sleepMinutes == m;
         }
     });
@@ -213,29 +217,48 @@ void openSleep() {
 }
 
 void openClockMode() {
-    gPicker.setup("โหมดนาฬิกา (หลังพัก)", [](ListScreen& l) {
+    gPicker.setup(uilang::tr(S::ClockModeTitle), [](ListScreen& l) {
         const SettingsData s = gSettings.get();
         static const uint8_t opts[] = {1, 3, 5, 10, 30, 0};
-        static char label[6][32];
+        static char label[6][40];
         for (int i = 0; i < 6; i++) {
             const uint8_t m = opts[i];
-            if (m) snprintf(label[i], sizeof(label[i]), "หลังพัก %u นาที", m);
-            else snprintf(label[i], sizeof(label[i]), "ไม่ใช้");
-            ListScreen::Item& it = l.add(label[i], m ? "นาฬิกา + หรี่จอ" : "แสดงตาหลับตลอด", [m]() {
-                gSettings.update([&](SettingsData& d) { d.clockMinutes = m; });
-                gUi.pop();
-            });
+            if (m) snprintf(label[i], sizeof(label[i]), uilang::tr(S::ClockModeAfterFmt), (unsigned)m);
+            else snprintf(label[i], sizeof(label[i]), "%s", uilang::tr(S::ClockModeOff));
+            ListScreen::Item& it =
+                l.add(label[i], m ? uilang::tr(S::ClockModeOnHint) : uilang::tr(S::ClockModeOffHint), [m]() {
+                    gSettings.update([&](SettingsData& d) { d.clockMinutes = m; });
+                    gUi.pop();
+                });
             it.checked = s.clockMinutes == m;
         }
     });
     gUi.push(&gPicker);
 }
 
-// T116: the language the assistant speaks (Thai locked by default - a quiet sentence was taken for Spanish)
-void openLanguage() {
-    gPicker.setup("ภาษาที่ AI พูด", [](ListScreen& l) {
+void openUiLanguage() {
+    gPicker.setup(uilang::tr(S::UiLanguageTitle), [](ListScreen& l) {
+        l.setTitle(uilang::tr(S::UiLanguageTitle));
         const SettingsData s = gSettings.get();
-        for (uint8_t i = 0; i < (uint8_t)AiLanguage::Count; i++) {
+        for (uint8_t i = 0; i < (uint8_t)uilang::Lang::Count; i++) {
+            ListScreen::Item& it = l.add(uiLanguageLabel(i), uilang::tr(S::UiLanguageHint), [i]() {
+                gSettings.update([&](SettingsData& d) { Settings::setUiLanguage(d, i); });
+                gUi.pop();
+            });
+            it.checked = s.uiLanguage == i;
+        }
+    });
+    gUi.push(&gPicker);
+}
+
+// T116: the language the assistant speaks (5 languages + Auto)
+void openLanguage() {
+    gPicker.setup(uilang::tr(S::AiLanguageTitle), [](ListScreen& l) {
+        const SettingsData s = gSettings.get();
+        size_t n = 0;
+        const uint8_t* ord = uilang::aiDisplayOrder(n);
+        for (size_t k = 0; k < n; k++) {
+            const uint8_t i = ord[k];
             ListScreen::Item& it = l.add(aiLanguageLabel(i), aiLanguageId(i), [i]() {
                 gSettings.update([&](SettingsData& d) { d.language = i; });
                 gUi.pop();
@@ -247,11 +270,11 @@ void openLanguage() {
 }
 
 void openThinking() {
-    gPicker.setup("ระดับการคิด", [](ListScreen& l) {
+    gPicker.setup(uilang::tr(S::ThinkingTitle), [](ListScreen& l) {
         const SettingsData s = gSettings.get();
-        static const char* const labels[] = {"ต่ำ (เร็วสุด)", "กลาง", "สูง (ช้าแต่ลึก)"};
+        static const S kLbl[] = {S::ThinkLow, S::ThinkMed, S::ThinkHigh};
         for (uint8_t t = 0; t < 3; t++) {
-            ListScreen::Item& it = l.add(labels[t], thinkingLevelId(t), [t]() {
+            ListScreen::Item& it = l.add(uilang::tr(kLbl[t]), thinkingLevelId(t), [t]() {
                 gSettings.update([&](SettingsData& d) { d.thinking = t; });
                 gUi.pop();
             });
@@ -295,7 +318,7 @@ void startScan() {
 void askWifiPassword(const String& ssid) {
     KeyboardScreen::Options o;
     static String title;
-    title = "รหัส " + ssid;
+    title = String(uilang::tr(S::WifiPassPromptPrefix)) + ssid;
     o.title = title.c_str();
     o.maxBytes = 64;
     o.password = true;
@@ -332,21 +355,22 @@ bool joinedChanged(uint32_t now) {
  * configured one cannot be reached. Tap = forget (the password goes with it).
  */
 void openKnownWifi() {
-    gWifiKnown.setup("Wi-Fi ที่จำไว้", [](ListScreen& l) {
+    gWifiKnown.setup(uilang::tr(S::WifiRememberedTitle), [](ListScreen& l) {
         const wifiknown::List known = gSettings.knownWifi();
         const SettingsData s = gSettings.get();
         const String joined = joinedSsid();
-        l.add("ต่อตัวที่สัญญาณแรงที่สุดเอง", "หลักใช้ไม่ได้ / มีตัวที่แรงกว่าชัดเจน", nullptr);  // T099 / T103
+        l.add(uilang::tr(S::WifiRememberedHint), uilang::tr(S::WifiRememberedSub), nullptr);  // T099 / T103
         for (size_t i = 0; i < known.size(); i++) {
             const String ssid = known.at(i).ssid;
             const bool primary = ssid == s.wifiSsid;
             const bool on = ssid == joined;
-            String value = on ? "เชื่อมต่ออยู่ • " : "";
-            value += primary ? "Wi-Fi หลัก • แตะเพื่อลืม" : "แตะเพื่อลืม";
+            String value = on ? String(uilang::tr(S::WifiConnectedTag)) + " • " : "";
+            value += primary ? String(uilang::tr(S::WifiPrimary)) + " • " + uilang::tr(S::WifiTapForget)
+                             : String(uilang::tr(S::WifiTapForget));
             ListScreen::Item& it = l.add(ssid, value, [ssid]() {
-                static String text;
-                text = "ลืม \"" + ssid + "\" และรหัสผ่าน? ต่ออีกครั้งต้องใส่รหัสใหม่";
-                gConfirm.ask("ลืม Wi-Fi", text.c_str(), "ลืม", [ssid]() {
+                static char text[192];
+                snprintf(text, sizeof(text), uilang::tr(S::WifiForgetConfirmFmt), ssid.c_str());
+                gConfirm.ask(uilang::tr(S::WifiForgetTitle), text, uilang::tr(S::WifiForgetBtn), [ssid]() {
                     gSettings.forgetWifi(ssid.c_str());
                     gWifiKnown.rebuild();
                 });
@@ -364,48 +388,51 @@ void openWifi() {
         const String joined = joinedSsid();
         const uint8_t primaryReason = gWifiPrimaryReason.load();
         if (joined.length()) {
-            l.add("เชื่อมต่ออยู่: " + joined,
-                  joined == s.wifiSsid ? String("Wi-Fi หลัก") : "Wi-Fi ที่จำไว้ • หลัก \"" + String(s.wifiSsid) + "\"",
+            l.add(String(uilang::tr(S::WifiConnectedTo)) + joined,
+                  joined == s.wifiSsid
+                      ? String(uilang::tr(S::WifiPrimary))
+                      : String(uilang::tr(S::WifiRemembered)) + " • " + uilang::tr(S::WifiPrimary) + " \"" +
+                            String(s.wifiSsid) + "\"",
                   nullptr);
         } else if (s.wifiSsid[0]) {
-            l.add("ยังไม่ได้เชื่อมต่อ", "กำลังต่อ \"" + String(s.wifiSsid) + "\"" +
-                                           (primaryReason ? String(" • ") + wifiReasonTh(primaryReason) : String("")),
+            l.add(uilang::tr(S::WifiNotConnected),
+                  String(uilang::tr(S::WifiConnectingTo)) + "\"" + String(s.wifiSsid) + "\"" +
+                      (primaryReason ? String(" • ") + uilang::wifiReason(primaryReason) : String("")),
                   nullptr);
         }
         if (gScanning) {
-            l.add("กำลังค้นหาเครือข่าย...", "", nullptr);
+            l.add(uilang::tr(S::WifiScanning), "", nullptr);
         } else if (gScanFailed) {
-            l.add("ค้นหาไม่สำเร็จ", "แตะเพื่อลองใหม่", []() {
+            l.add(uilang::tr(S::WifiScanFailed), uilang::tr(S::WifiTapRetry), []() {
                 startScan();
                 gWifi.rebuild();
             });
         }
         for (const Net& n : gNets) {
-            const char* q = n.rssi > -60 ? "แรง" : (n.rssi > -72 ? "ปานกลาง" : "อ่อน");
+            const char* q = n.rssi > -60 ? uilang::tr(S::WifiSigStrong)
+                                         : (n.rssi > -72 ? uilang::tr(S::WifiSigMed) : uilang::tr(S::WifiSigWeak));
             const bool remembered = gSettings.isKnownWifi(n.ssid.c_str());
             const bool primary = n.ssid == s.wifiSsid;
             const bool on = n.ssid == joined;
             const bool wrongPass = primary && !on && !n.open && wifiReasonIsAuth(primaryReason);
-            String value = String(q) + (n.open ? " • เปิด" : "");
-            if (on) value += " • เชื่อมต่ออยู่";
-            else if (wrongPass) value += " • รหัสผ่านผิด แตะใส่ใหม่";
-            else if (primary) value += " • หลัก แตะเพื่อต่อ";
-            else if (remembered) value += " • จำไว้";
+            String value = String(q) + (n.open ? String(" • ") + uilang::tr(S::WifiOpen) : "");
+            if (on) value += String(" • ") + uilang::tr(S::WifiConnectedTag);
+            else if (wrongPass) value += String(" • ") + uilang::tr(S::WifiWrongPassTag);
+            else if (primary) value += String(" • ") + uilang::tr(S::WifiPrimaryTapTag);
+            else if (remembered) value += String(" • ") + uilang::tr(S::WifiSavedTag);
             ListScreen::Item& it = l.add(n.ssid, value, [n, primary, on, wrongPass]() {
                 if (primary && !wrongPass && (!on || n.open)) {
-                    // the configured network: join it now with its password (T102) - no settings change, so the
-                    // agent is asked directly instead of waiting for its next retry / 5-minute check
                     if (!on) gWifiJoinPrimaryNow = true;
                     gUi.pop();
                     return;
                 }
-                if (primary) {  // wrong password, or joined and tapped again: a new password
+                if (primary) {
                     askWifiPassword(n.ssid);
                     return;
                 }
                 const wifiknown::List saved = gSettings.knownWifi();
                 const int i = saved.find(n.ssid.c_str());
-                if (i >= 0) {  // joined before (T099): its saved password, no keyboard
+                if (i >= 0) {
                     gSettings.update([&](SettingsData& d) {
                         strncpy(d.wifiSsid, saved.at((size_t)i).ssid, sizeof(d.wifiSsid) - 1);
                         d.wifiSsid[sizeof(d.wifiSsid) - 1] = '\0';
@@ -425,15 +452,19 @@ void openWifi() {
             });
             it.checked = on;
         }
-        l.add("ค้นหาใหม่", "", []() {
+        l.add(uilang::tr(S::WifiRescan), "", []() {
             startScan();
             gWifi.rebuild();
         });
         const size_t known = gSettings.knownWifiCount();
-        if (known) l.addSubmenu("Wi-Fi ที่จำไว้", String((unsigned)known) + " เครือข่าย", openKnownWifi);
-        l.add("ป้อนชื่อเครือข่ายเอง", "", []() {
+        if (known) {
+            char nb[40];
+            snprintf(nb, sizeof(nb), uilang::tr(S::WifiNetworksCountFmt), (unsigned)known);
+            l.addSubmenu(uilang::tr(S::WifiRememberedTitle), nb, openKnownWifi);
+        }
+        l.add(uilang::tr(S::WifiManualSsid), "", []() {
             KeyboardScreen::Options o;
-            o.title = "ชื่อ Wi-Fi (SSID)";
+            o.title = uilang::tr(S::WifiSsidPrompt);
             o.maxBytes = 32;
             gKeyboard.open(o, [](const String& ssid) {
                 if (ssid.length()) askWifiPassword(ssid);
@@ -472,43 +503,47 @@ void openWifi() {
 
 // Firmware update from GitHub Releases (system/OtaUpdater): settings, memory and the SD card stay
 void openUpdate() {
-    gUpdate.setup("อัปเดตเฟิร์มแวร์", [](ListScreen& l) {
-        l.add("เวอร์ชันปัจจุบัน", FIRMWARE_VERSION, nullptr);
+    gUpdate.setup(uilang::tr(S::OtaTitle), [](ListScreen& l) {
+        l.add(uilang::tr(S::OtaCurrentVer), FIRMWARE_VERSION, nullptr);
         const OtaUpdater::State st = gOta.state();
         const String latest = gOta.latest();
+        char buf[64];
         switch (st) {
             case OtaUpdater::State::Checking:
-                l.add("กำลังตรวจสอบ...", "", nullptr);
+                l.add(uilang::tr(S::OtaChecking), "", nullptr);
                 break;
             case OtaUpdater::State::UpToDate:
-                l.add("เป็นเวอร์ชันล่าสุดแล้ว", latest.length() ? "ล่าสุด v" + latest : "", nullptr);
+                if (latest.length()) snprintf(buf, sizeof(buf), uilang::tr(S::OtaLatestFmt), latest.c_str());
+                else buf[0] = '\0';
+                l.add(uilang::tr(S::OtaUpToDate), buf, nullptr);
                 break;
             case OtaUpdater::State::Available:
-                l.add("ติดตั้ง v" + latest, "ค่าที่ตั้งไว้และความจำอยู่ครบ", []() {
-                    gConfirm.ask("อัปเดตเฟิร์มแวร์",
-                                 "ดาวน์โหลดและติดตั้งตอนนี้? ใช้เวลา 1-3 นาที ห้ามปิดเครื่อง ถ้าเวอร์ชันใหม่มีปัญหาจะกลับเป็นเวอร์ชันเดิมเอง",
-                                 "ติดตั้ง", []() { gOta.requestInstall(); });
+                snprintf(buf, sizeof(buf), uilang::tr(S::OtaInstallFmt), latest.c_str());
+                l.add(buf, uilang::tr(S::OtaInstallHint), []() {
+                    gConfirm.ask(uilang::tr(S::OtaTitle), uilang::tr(S::OtaInstallConfirm),
+                                 uilang::tr(S::OtaInstallBtn), []() { gOta.requestInstall(); });
                 }).valueColor = ui::OK;
                 break;
             case OtaUpdater::State::Downloading:
-                l.add("กำลังดาวน์โหลด " + String(gOta.progress()) + "%", "ห้ามปิดเครื่อง", nullptr);
+                snprintf(buf, sizeof(buf), uilang::tr(S::OtaDownloadingFmt), (int)gOta.progress());
+                l.add(buf, uilang::tr(S::OtaDoNotPowerOff), nullptr);
                 break;
             case OtaUpdater::State::Ready:
-                l.add("ติดตั้งแล้ว กำลังรีสตาร์ท...", "", nullptr);
+                l.add(uilang::tr(S::OtaInstalledRestart), "", nullptr);
                 break;
             case OtaUpdater::State::Error:
-                l.add("ไม่สำเร็จ", gOta.error(), nullptr).valueColor = ui::WARN;
+                l.add(uilang::tr(S::Failed), gOta.error(), nullptr).valueColor = ui::WARN;
                 break;
             default:
                 break;
         }
         if (!gOta.busy() && st != OtaUpdater::State::Available) {
-            l.add("ตรวจหาเวอร์ชันใหม่", "จาก GitHub", []() {
+            l.add(uilang::tr(S::OtaCheckNow), uilang::tr(S::OtaFromGithub), []() {
                 gOta.requestCheck();
                 gUpdate.rebuild();
             });
         }
-        if (gOta.pendingVerify()) l.add("กำลังยืนยันเวอร์ชันใหม่", "ใช้งานปกติ 1 นาที", nullptr);
+        if (gOta.pendingVerify()) l.add(uilang::tr(S::OtaVerifying), uilang::tr(S::OtaVerifyingHint), nullptr);
     });
     // follow the updater (state / download percentage) while the page is open
     gUpdate.onTick = [](ListScreen& l, uint32_t now) {
@@ -527,16 +562,18 @@ void openUpdate() {
 }
 
 void openMemory() {
-    gMemory.setup("ความจำ", [](ListScreen& l) {
-        l.add("ล้างความจำระยะยาว", "facts + graph", []() {
-            gConfirm.ask("ล้างความจำ", "ลบทุกอย่างที่ผู้ช่วยจำเกี่ยวกับคุณ? ย้อนกลับไม่ได้", "ลบทั้งหมด", []() {
-                if (gUi.host()) gUi.host()->uiClearMemory();
-            });
+    gMemory.setup(uilang::tr(S::CatMemory), [](ListScreen& l) {
+        l.add(uilang::tr(S::ClearMemoryTitle), "facts + graph", []() {
+            gConfirm.ask(uilang::tr(S::ClearMemoryTitle), uilang::tr(S::ClearMemoryConfirm),
+                         uilang::tr(S::DeleteAll), []() {
+                             if (gUi.host()) gUi.host()->uiClearMemory();
+                         });
         }).valueColor = ui::ERR;
-        l.add("ล้างประวัติบทสนทนา", "episodes", []() {
-            gConfirm.ask("ล้างประวัติ", "ลบบันทึกบทสนทนาทั้งหมด? ย้อนกลับไม่ได้", "ลบทั้งหมด", []() {
-                if (gUi.host()) gUi.host()->uiClearHistory();
-            });
+        l.add(uilang::tr(S::ClearHistoryTitle), "episodes", []() {
+            gConfirm.ask(uilang::tr(S::ClearHistoryTitle), uilang::tr(S::ClearHistoryConfirm),
+                         uilang::tr(S::DeleteAll), []() {
+                             if (gUi.host()) gUi.host()->uiClearHistory();
+                         });
         }).valueColor = ui::ERR;
     });
     gUi.push(&gMemory);
@@ -547,15 +584,13 @@ void openMemory() {
 // ------------------------------------------------------------
 
 void openClockThemes() {
-    gPicker.setup("ธีมพักหน้าจอ", [](ListScreen& l) {
+    gPicker.setup(uilang::tr(S::ClockThemeTitle), [](ListScreen& l) {
         const SettingsData s = gSettings.get();
-        static const char* const kHints[] = {"เวลาใหญ่ + การ์ดสภาพอากาศ & PM2.5", "หน้าปัดวงแหวน 60 วิ + วัน & อากาศ",
-                                             "การ์ดตัวเลขพับคู่ + แถบสภาพอากาศ", "ตาหลับคลาสสิก + เวลาใหญ่ + สรุปอากาศ",
-                                             "หน้าปัดเข็ม + วันที่ & อากาศด้านข้าง", "เวลาตัวใหญ่สีฟ้าเต็มจอ + วันที่ วัน & อุณหภูมิ",
-                                             "โค้งท้องฟ้า + อีกกี่ชั่วโมงตะวันขึ้น/ตก"};
+        static const S kHints[] = {S::ClockHint0, S::ClockHint1, S::ClockHint2, S::ClockHint3,
+                                   S::ClockHint4, S::ClockHint5, S::ClockHint6};
         static_assert(sizeof(kHints) / sizeof(kHints[0]) == kClockThemeCount, "one hint per clock theme");
         for (uint8_t i = 0; i < kClockThemeCount; i++) {
-            ListScreen::Item& it = l.add(clockThemeLabel(i), kHints[i], [i]() {
+            ListScreen::Item& it = l.add(clockThemeLabel(i), uilang::tr(kHints[i]), [i]() {
                 gSettings.update([&](SettingsData& d) { d.clockTheme = i; });
                 gUi.pop();
             });
@@ -565,18 +600,18 @@ void openClockThemes() {
     gUi.push(&gPicker);
 }
 
-// T145: the wake word, one at a time - the agent swaps it at once (no reboot). Words missing from this board's
-// model partition (a board updated over the air keeps its old pack) are not offered.
+// T145: the wake word, one at a time - the agent swaps it at once (no reboot).
 static void openWakeWords() {
-    gPicker.setup("คำปลุก", [](ListScreen& l) {
+    gPicker.setup(uilang::tr(S::WakeWordTitle), [](ListScreen& l) {
         const SettingsData s = gSettings.get();
         for (uint8_t i = 0; i < wakewords::count(); i++) {
             const wakewords::Word* w = wakewords::at(i);
             if (gUi.host() && !gUi.host()->uiHasWakeWord(w->model)) continue;
-            ListScreen::Item& it = l.add(w->label, w->tts ? "ฝึกจากเสียงสังเคราะห์" : "ฝึกจากเสียงคนจริง", [i]() {
-                gSettings.update([&](SettingsData& d) { d.wakeWord = i; });
-                gUi.pop();
-            });
+            ListScreen::Item& it =
+                l.add(w->label, w->tts ? uilang::tr(S::WakeWordTts) : uilang::tr(S::WakeWordReal), [i]() {
+                    gSettings.update([&](SettingsData& d) { d.wakeWord = i; });
+                    gUi.pop();
+                });
             it.checked = s.wakeWord == i;
         }
     });
@@ -584,13 +619,14 @@ static void openWakeWords() {
 }
 
 void openClockColors() {  // T136
-    gPicker.setup("สีนาฬิกา (นีออน)", [](ListScreen& l) {
+    gPicker.setup(uilang::tr(S::ClockColorTitle), [](ListScreen& l) {
         const SettingsData s = gSettings.get();
         for (uint8_t i = 0; i < kClockColorCount; i++) {
-            ListScreen::Item& it = l.add(clockColorLabel(i), clockColorRgb565(i) ? "" : "สีเดียวกับดวงตา", [i]() {
-                gSettings.update([&](SettingsData& d) { d.clockColor = i; });
-                gUi.pop();
-            });
+            ListScreen::Item& it =
+                l.add(clockColorLabel(i), clockColorRgb565(i) ? "" : uilang::tr(S::ClockColorSameEye), [i]() {
+                    gSettings.update([&](SettingsData& d) { d.clockColor = i; });
+                    gUi.pop();
+                });
             it.checked = s.clockColor == i;
             it.hasSwatch = clockColorRgb565(i) != 0;
             it.swatch = clockColorRgb565(i);
@@ -600,12 +636,11 @@ void openClockColors() {  // T136
 }
 
 void openBatteryModes() {
-    gPicker.setup("การแสดงแบตเตอรี่", [](ListScreen& l) {
+    gPicker.setup(uilang::tr(S::BatteryModeTitle), [](ListScreen& l) {
         const SettingsData s = gSettings.get();
-        static const char* const kHints[] = {"แสดง USB เมื่อไม่ต่อแบต / % เมื่อมีแบต", "แสดง % แบตจากวงจรชาร์จตลอด",
-                                             "แสดงสถานะไฟ USB ตลอด"};
+        static const S kHints[] = {S::BatHint0, S::BatHint1, S::BatHint2};
         for (uint8_t i = 0; i < kBatteryModeCount; i++) {
-            ListScreen::Item& it = l.add(batteryModeLabel(i), kHints[i], [i]() {
+            ListScreen::Item& it = l.add(batteryModeLabel(i), uilang::tr(kHints[i]), [i]() {
                 gSettings.update([&](SettingsData& d) { d.batteryMode = i; });
                 gUi.pop();
             });
@@ -636,14 +671,24 @@ void openRegionProvinces(const char* regionTitle, const char* const* list, size_
 }
 
 void openWeatherCity() {
-    gPicker.setup("เมืองสภาพอากาศ", [](ListScreen& l) {
+    gPicker.setup(uilang::tr(S::WeatherCityTitle), [](ListScreen& l) {
         const SettingsData s = gSettings.get();
-        ListScreen::Item& autoIt = l.add("อัตโนมัติ (ตาม IP เน็ต)", "ค้นหาตำแหน่งจากอินเทอร์เน็ต", []() {
+        ListScreen::Item& autoIt = l.add(uilang::tr(S::WeatherCityAuto), uilang::tr(S::WeatherCityAutoHint), []() {
             gSettings.update([](SettingsData& d) { d.weatherCity[0] = '\0'; });
             webtools::requestClockWeatherRefresh();
             gUi.pop();
         });
         autoIt.checked = s.weatherCity[0] == '\0';
+
+        static const char* const kWorld[] = {"Bangkok", "Chiang Mai", "Phuket", "Beijing", "Shanghai", "Shenzhen",
+                                             "Taipei", "Hong Kong", "Hanoi", "Ho Chi Minh City", "Da Nang", "Jakarta",
+                                             "Surabaya", "Bali", "Singapore", "Tokyo", "Seoul", "London", "New York"};
+        if (uilang::current() != uilang::Lang::Th) {
+            const char* wTitle = uilang::pick("เมืองยอดนิยม", "Major Cities", "热门城市", "Thành phố lớn", "Kota Utama");
+            l.addSubmenu(wTitle, "Bangkok, Beijing, Hanoi, Jakarta...", [wTitle]() {
+                openRegionProvinces(wTitle, kWorld, sizeof(kWorld) / sizeof(kWorld[0]));
+            });
+        }
 
         static const char* const kSouth[] = {"ปัตตานี", "สงขลา", "ภูเก็ต", "สุราษฎร์ธานี", "นครศรีธรรมราช", "ยะลา",
                                              "นราธิวาส", "กระบี่", "พังงา", "ตรัง", "พัทลุง", "สตูล", "ชุมพร", "ระนอง"};
@@ -659,25 +704,27 @@ void openWeatherCity() {
         static const char* const kEastWest[] = {"ชลบุรี", "ระยอง", "จันทบุรี", "ตราด", "ฉะเชิงเทรา", "ปราจีนบุรี",
                                                 "สระแก้ว", "กาญจนบุรี", "ราชบุรี", "เพชรบุรี", "ประจวบคีรีขันธ์", "ตาก"};
 
-        l.addSubmenu("ภาคใต้", "ปัตตานี สงขลา ภูเก็ต...", []() {
-            openRegionProvinces("ภาคใต้", kSouth, sizeof(kSouth) / sizeof(kSouth[0]));
-        });
-        l.addSubmenu("กรุงเทพฯ & ภาคกลาง", "กทม. นนทบุรี ปทุมธานี...", []() {
-            openRegionProvinces("กรุงเทพฯ & ภาคกลาง", kCentral, sizeof(kCentral) / sizeof(kCentral[0]));
-        });
-        l.addSubmenu("ภาคเหนือ", "เชียงใหม่ เชียงราย พิษณุโลก...", []() {
-            openRegionProvinces("ภาคเหนือ", kNorth, sizeof(kNorth) / sizeof(kNorth[0]));
-        });
-        l.addSubmenu("ภาคอีสาน", "ขอนแก่น โคราช อุดร อุบล...", []() {
-            openRegionProvinces("ภาคอีสาน", kIsan, sizeof(kIsan) / sizeof(kIsan[0]));
-        });
-        l.addSubmenu("ภาคตะวันออก & ตะวันตก", "ชลบุรี ระยอง หัวหิน...", []() {
-            openRegionProvinces("ตะวันออก & ตะวันตก", kEastWest, sizeof(kEastWest) / sizeof(kEastWest[0]));
-        });
-        l.add("พิมพ์ชื่อเมืองเอง...", s.weatherCity[0] ? s.weatherCity : "", []() {
+        if (uilang::current() == uilang::Lang::Th) {
+            l.addSubmenu("ภาคใต้", "ปัตตานี สงขลา ภูเก็ต...", []() {
+                openRegionProvinces("ภาคใต้", kSouth, sizeof(kSouth) / sizeof(kSouth[0]));
+            });
+            l.addSubmenu("กรุงเทพฯ & ภาคกลาง", "กทม. นนทบุรี ปทุมธานี...", []() {
+                openRegionProvinces("กรุงเทพฯ & ภาคกลาง", kCentral, sizeof(kCentral) / sizeof(kCentral[0]));
+            });
+            l.addSubmenu("ภาคเหนือ", "เชียงใหม่ เชียงราย พิษณุโลก...", []() {
+                openRegionProvinces("ภาคเหนือ", kNorth, sizeof(kNorth) / sizeof(kNorth[0]));
+            });
+            l.addSubmenu("ภาคอีสาน", "ขอนแก่น โคราช อุดร อุบล...", []() {
+                openRegionProvinces("ภาคอีสาน", kIsan, sizeof(kIsan) / sizeof(kIsan[0]));
+            });
+            l.addSubmenu("ภาคตะวันออก & ตะวันตก", "ชลบุรี ระยอง หัวหิน...", []() {
+                openRegionProvinces("ตะวันออก & ตะวันตก", kEastWest, sizeof(kEastWest) / sizeof(kEastWest[0]));
+            });
+        }
+        l.add(uilang::tr(S::WeatherCityCustom), s.weatherCity[0] ? s.weatherCity : "", []() {
             const SettingsData d = gSettings.get();
             KeyboardScreen::Options o;
-            o.title = "ชื่อเมือง / จังหวัด";
+            o.title = uilang::tr(S::WeatherCityPrompt);
             o.initial = d.weatherCity;
             o.maxBytes = 45;
             gKeyboard.open(o, [](const String& t) {
@@ -698,32 +745,32 @@ void openWeatherCity() {
 // ------------------------------------------------------------
 
 void openCatPersona() {
-    gMenu.setup("ผู้ช่วย & เสียงพูด", [](ListScreen& l) {
+    gMenu.setup(uilang::tr(S::CatPersona), [](ListScreen& l) {
+        l.setTitle(uilang::tr(S::CatPersona));
         const SettingsData s = gSettings.get();
         const persona::Profile* prof = persona::findProfile(s.profile);
         const persona::VoiceInfo* voice = persona::findVoice(s.voice);
         const persona::EyeColor& eye = persona::kEyeColors[s.eyeColor < persona::kEyeColorCount ? s.eyeColor : 0];
 
-        l.addSubmenu("โปรไฟล์ผู้ช่วย", prof ? prof->agentName : "กำหนดเอง", openProfiles);
-        l.addSubmenu("ชื่อผู้ช่วย", s.agentName, []() {
+        l.addSubmenu(uilang::tr(S::ProfileTitle), prof ? prof->agentName : uilang::tr(S::Custom), openProfiles);
+        l.addSubmenu(uilang::tr(S::AgentNameTitle), s.agentName, []() {
             const SettingsData d = gSettings.get();
-            editText("ชื่อผู้ช่วย", d.agentName, 45, false, false, [](SettingsData& x, const String& t) {
+            editText(uilang::tr(S::AgentNameTitle), d.agentName, 45, false, false, [](SettingsData& x, const String& t) {
                 if (t.length()) strncpy(x.agentName, t.c_str(), sizeof(x.agentName) - 1);
             });
         });
-        l.addSubmenu("ชื่อของคุณ", s.userName[0] ? s.userName : "ยังไม่ตั้ง", []() {
+        l.addSubmenu(uilang::tr(S::UserNameTitle), s.userName[0] ? s.userName : uilang::tr(S::NotSet), []() {
             const SettingsData d = gSettings.get();
-            editText("ชื่อของคุณ", d.userName, 45, false, false, [](SettingsData& x, const String& t) {
+            editText(uilang::tr(S::UserNameTitle), d.userName, 45, false, false, [](SettingsData& x, const String& t) {
                 strncpy(x.userName, t.c_str(), sizeof(x.userName) - 1);
                 x.userName[sizeof(x.userName) - 1] = '\0';
             });
         });
-        l.addSubmenu("เสียงพูด (30 เสียง)", voice ? String(voice->name) + " • " + voice->styleTh : String(s.voice),
-                     openVoices);
-        l.addSubmenu("นิสัย", persona::kPersonalities[s.personality % persona::kPersonalityCount].nameTh,
-                     openPersonalities);
-        l.addSubmenu("เพศ / คำลงท้าย", persona::genderNameTh((persona::Gender)s.gender), openGender);
-        ListScreen::Item& eyeItem = l.addSubmenu("สีดวงตา", eye.nameTh, openEyeColors);
+        l.addSubmenu(uilang::tr(S::VoicesTitle),
+                     voice ? String(voice->name) + " • " + persona::voiceStyle(*voice) : String(s.voice), openVoices);
+        l.addSubmenu(uilang::tr(S::PersonalityTitle), persona::personalityName(s.personality), openPersonalities);
+        l.addSubmenu(uilang::tr(S::GenderTitle), persona::genderName((persona::Gender)s.gender), openGender);
+        ListScreen::Item& eyeItem = l.addSubmenu(uilang::tr(S::EyeColorTitle), persona::eyeColorName(s.eyeColor), openEyeColors);
         eyeItem.hasSwatch = true;
         eyeItem.swatch = rgb565(eye.r, eye.g, eye.b);
     });
@@ -732,22 +779,24 @@ void openCatPersona() {
 }
 
 void openCatAi() {
-    gMenu.setup("สมอง AI & ภาษา", [](ListScreen& l) {
+    gMenu.setup(uilang::tr(S::CatAi), [](ListScreen& l) {
+        l.setTitle(uilang::tr(S::CatAi));
         const SettingsData s = gSettings.get();
-        l.addSubmenu("โมเดล AI", liveModelLabel(s.model), openModels);
+        l.addSubmenu(uilang::tr(S::UiLanguageTitle), uiLanguageLabel(s.uiLanguage), openUiLanguage);
+        l.addSubmenu(uilang::tr(S::AiLanguageTitle), aiLanguageLabel(s.language), openLanguage);
+        l.addSubmenu(uilang::tr(S::AiModelTitle), liveModelLabel(s.model), openModels);
         if (isThinkingLiveModel(s.model)) {
-            l.addSubmenu("ระดับการคิด", thinkingLevelId(s.thinking), openThinking);
+            l.addSubmenu(uilang::tr(S::ThinkingTitle), thinkingLevelId(s.thinking), openThinking);
         }
-        l.addSubmenu("ภาษาที่ AI พูด", aiLanguageLabel(s.language), openLanguage);
-        l.add("ค้นหาเว็บ (Google Search)", s.googleSearch ? "เปิด" : "ปิด", []() {
+        l.add(uilang::tr(S::GoogleSearchTitle), s.googleSearch ? uilang::tr(S::On) : uilang::tr(S::Off), []() {
             gSettings.update([](SettingsData& d) { d.googleSearch = !d.googleSearch; });
             gMenu.rebuild();
         }).valueColor = s.googleSearch ? ui::OK : ui::DIM;
-        l.add("เครื่องมือการเงิน / หุ้น", s.financeTools ? "เปิด" : "ปิด", []() {
+        l.add(uilang::tr(S::FinanceToolsTitle), s.financeTools ? uilang::tr(S::On) : uilang::tr(S::Off), []() {
             gSettings.update([](SettingsData& d) { d.financeTools = !d.financeTools; });
             gMenu.rebuild();
         }).valueColor = s.financeTools ? ui::OK : ui::DIM;
-        l.add("เครื่องมือระดับน้ำ / ฝน", s.waterTools ? "เปิด" : "ปิด", []() {
+        l.add(uilang::tr(S::WaterToolsTitle), s.waterTools ? uilang::tr(S::On) : uilang::tr(S::Off), []() {
             gSettings.update([](SettingsData& d) { d.waterTools = !d.waterTools; });
             gMenu.rebuild();
         }).valueColor = s.waterTools ? ui::OK : ui::DIM;
@@ -758,7 +807,7 @@ void openCatAi() {
                 x.apiKey[sizeof(x.apiKey) - 1] = '\0';
             });
         }).valueColor = strlen(s.apiKey) > 20 ? ui::DIM : ui::WARN;
-        l.add("ทดสอบ API Key", "", []() {
+        l.add(uilang::tr(S::ApiKeyTest), "", []() {
             if (gUi.host()) gUi.host()->uiApiTest();
             gUi.popToRoot();
         });
@@ -768,35 +817,34 @@ void openCatAi() {
 }
 
 void openCatAudio() {
-    gMenu.setup("เสียง & ไมโครโฟน", [](ListScreen& l) {
+    gMenu.setup(uilang::tr(S::CatAudio), [](ListScreen& l) {
+        l.setTitle(uilang::tr(S::CatAudio));
         const SettingsData s = gSettings.get();
-        l.addSubmenu("ความดังเสียง AI", String(s.aiVolume) + "%", []() {
-            openNumberPicker("ความดังเสียง AI", 10, 100, 10, gSettings.get().aiVolume / 10 * 10, "%",
+        l.addSubmenu(uilang::tr(S::AiVolumeTitle), String(s.aiVolume) + "%", []() {
+            openNumberPicker(uilang::tr(S::AiVolumeTitle), 10, 100, 10, gSettings.get().aiVolume / 10 * 10, "%",
                              [](int v) { gSettings.update([&](SettingsData& d) { d.aiVolume = (uint8_t)v; }); });
         });
-        l.addSubmenu("ความดังวิทยุ / เพลง", String(s.volume) + "%", []() {
-            openNumberPicker("ความดังวิทยุ / เพลง", 0, 100, 10, gSettings.get().volume / 10 * 10, "%",
+        l.addSubmenu(uilang::tr(S::RadioVolumeTitle), String(s.volume) + "%", []() {
+            openNumberPicker(uilang::tr(S::RadioVolumeTitle), 0, 100, 10, gSettings.get().volume / 10 * 10, "%",
                              [](int v) { gSettings.update([&](SettingsData& d) { d.volume = (uint8_t)v; }); });
         });
-        static char micLabel[24];
-        snprintf(micLabel, sizeof(micLabel), "ระดับ %u/7", (unsigned)s.micGain);
-        l.add("ความไวไมค์ (แตะเพื่อเพิ่ม)", micLabel, []() {
+        static char micLabel[32];
+        snprintf(micLabel, sizeof(micLabel), uilang::tr(S::MicGainLevelFmt), (unsigned)s.micGain);
+        l.add(uilang::tr(S::MicGainTitle), micLabel, []() {
             gSettings.update([](SettingsData& d) { d.micGain = d.micGain >= 7 ? 2 : d.micGain + 1; });
             gMenu.rebuild();
         });
-        // T144: the wake word always wakes it; this picks where loudness wakes it as well
-        static const char* const kWake[] = {"คำปลุก+เสียงดัง ทุกหน้า", "คำปลุกอย่างเดียว", "คำปลุก+เสียงดัง"};
-        l.add("ปลุกด้วยเสียง (แตะ)", kWake[s.wakeMode > 2 ? 2 : s.wakeMode], []() {
+        static const S kWake[] = {S::WakeMode0, S::WakeMode1, S::WakeMode2};
+        l.add(uilang::tr(S::WakeModeTitle), uilang::tr(kWake[s.wakeMode > 2 ? 2 : s.wakeMode]), []() {
             gSettings.update([](SettingsData& d) { d.wakeMode = (uint8_t)((d.wakeMode + 1) % 3); });
             gMenu.rebuild();
         });
-        // T145: one word, picked from those in the model partition, used at once
         const wakewords::Word* ww = wakewords::at(s.wakeWord);
-        l.addSubmenu("คำปลุก", ww ? ww->label : "-", openWakeWords);
-        static char thrLabel[32];
+        l.addSubmenu(uilang::tr(S::WakeWordTitle), ww ? ww->label : "-", openWakeWords);
+        static char thrLabel[40];
         snprintf(thrLabel, sizeof(thrLabel), "%s (%.2f)", wakewords::sensitivityLabel(s.wakeThreshold),
                  s.wakeThreshold / 100.0f);
-        l.add("ความไวคำปลุก (แตะ)", thrLabel, []() {
+        l.add(uilang::tr(S::WakeSensTitle), thrLabel, []() {
             gSettings.update([](SettingsData& d) { d.wakeThreshold = wakewords::nextThreshold(d.wakeThreshold); });
             gMenu.rebuild();
         });
@@ -806,53 +854,54 @@ void openCatAudio() {
 }
 
 void openCatDisplay() {
-    gMenu.setup("หน้าจอ & พักหน้าจอ", [](ListScreen& l) {
+    gMenu.setup(uilang::tr(S::CatDisplay), [](ListScreen& l) {
+        l.setTitle(uilang::tr(S::CatDisplay));
         const SettingsData s = gSettings.get();
 #if defined(LCD_SQUARE_PANEL)
-        // T236: the home face - the sound-wave circle or the eyes (a tap swaps them, at once)
-        l.add("หน้าหลัก", faceThemeLabel(s.faceTheme), []() {
+        l.add(uilang::tr(S::HomeFaceTitle), faceThemeLabel(s.faceTheme), []() {
             gSettings.update([](SettingsData& d) { d.faceTheme = (uint8_t)((d.faceTheme + 1) % kFaceThemeCount); });
             gMenu.rebuild();
         });
 #endif
-#if defined(BOARD_WS154)  // T233 / T244: only the Waveshare 1.54 has an IMU (not the Watcher, not the Spotpear)
-        l.add("หมุนจอตามท่าวาง (IMU)", s.autoRotate ? "เปิด" : "ปิด", []() {
+#if defined(BOARD_WS154)
+        l.add(uilang::tr(S::AutoRotateTitle), s.autoRotate ? uilang::tr(S::On) : uilang::tr(S::Off), []() {
             gSettings.update([](SettingsData& d) { d.autoRotate = !d.autoRotate; });
             if (!gSettings.get().autoRotate) gUi.setRotation(gSettings.get().rotation);
             gMenu.rebuild();
         });
 #endif
-        l.addSubmenu("ธีมพักหน้าจอ", clockThemeLabel(s.clockTheme), openClockThemes);
-        ListScreen::Item& col = l.addSubmenu("สีนาฬิกา (นีออน)", clockColorLabel(s.clockColor), openClockColors);
-        if (clockColorRgb565(s.clockColor)) col.valueColor = clockColorRgb565(s.clockColor);  // the name in its colour
-        l.addSubmenu("เมืองสภาพอากาศ", s.weatherCity[0] ? s.weatherCity : "อัตโนมัติ (ตาม IP)", openWeatherCity);
-        l.add("ดูตัวอย่างพักหน้าจอ", "แตะเพื่อแสดงตอนนี้", []() {
+        l.addSubmenu(uilang::tr(S::ClockThemeTitle), clockThemeLabel(s.clockTheme), openClockThemes);
+        ListScreen::Item& col = l.addSubmenu(uilang::tr(S::ClockColorTitle), clockColorLabel(s.clockColor), openClockColors);
+        if (clockColorRgb565(s.clockColor)) col.valueColor = clockColorRgb565(s.clockColor);
+        l.addSubmenu(uilang::tr(S::WeatherCityTitle), s.weatherCity[0] ? s.weatherCity : uilang::tr(S::WeatherCityAuto),
+                     openWeatherCity);
+        l.add(uilang::tr(S::ClockPreviewTitle), uilang::tr(S::ClockPreviewHint), []() {
             gUi.popToRoot();
             if (gUi.host()) gUi.host()->uiPowerSave();
         }).valueColor = ui::ACCENT;
-        static char clockLabel[24];
-        if (s.clockMinutes) snprintf(clockLabel, sizeof(clockLabel), "หลังพัก %u นาที", (unsigned)s.clockMinutes);
-        else snprintf(clockLabel, sizeof(clockLabel), "ไม่ใช้");
-        l.addSubmenu("โหมดนาฬิกา ประหยัดไฟ", clockLabel, openClockMode);
-        l.addSubmenu("พักเมื่อเงียบ", sleepLabel(s.sleepMinutes), openSleep);
-        l.addSubmenu("ความสว่างจอ", String(s.brightness) + "%", []() {
-            openNumberPicker("ความสว่างจอ", 10, 100, 10, gSettings.get().brightness / 10 * 10, "%", [](int v) {
+        static char clockLabel[40];
+        if (s.clockMinutes) snprintf(clockLabel, sizeof(clockLabel), uilang::tr(S::ClockModeAfterFmt), (unsigned)s.clockMinutes);
+        else snprintf(clockLabel, sizeof(clockLabel), "%s", uilang::tr(S::ClockModeOff));
+        l.addSubmenu(uilang::tr(S::ClockModeTitle), clockLabel, openClockMode);
+        l.addSubmenu(uilang::tr(S::SleepTitle), sleepLabel(s.sleepMinutes), openSleep);
+        l.addSubmenu(uilang::tr(S::BrightnessTitle), String(s.brightness) + "%", []() {
+            openNumberPicker(uilang::tr(S::BrightnessTitle), 10, 100, 10, gSettings.get().brightness / 10 * 10, "%", [](int v) {
                 gSettings.update([&](SettingsData& d) { d.brightness = (uint8_t)v; });
                 gUi.setBrightness((uint8_t)v);
             });
         });
-        static char dimLabel[24];
-        if (s.dimBrightness == 0) snprintf(dimLabel, sizeof(dimLabel), "ปิดจอ (0%%)");
+        static char dimLabel[32];
+        if (s.dimBrightness == 0) snprintf(dimLabel, sizeof(dimLabel), "%s", uilang::tr(S::DimScreenOff));
         else snprintf(dimLabel, sizeof(dimLabel), "%u%%", (unsigned)s.dimBrightness);
-        l.add("แสงจอตอนพักหน้าจอ (แตะ)", dimLabel, []() {
+        l.add(uilang::tr(S::DimLevelTitle), dimLabel, []() {
             gSettings.update([](SettingsData& d) {
                 d.dimBrightness = d.dimBrightness == 0 ? 4 : d.dimBrightness < 8 ? 8 : d.dimBrightness < 15 ? 15 :
                                   d.dimBrightness < 25 ? 25 : 0;
             });
             gMenu.rebuild();
         });
-        l.addSubmenu("การแสดงแบตเตอรี่", batteryModeLabel(s.batteryMode), openBatteryModes);
-        l.add("หมุนจอ 180°", s.rotation == 3 ? "เปิด" : "ปิด", []() {
+        l.addSubmenu(uilang::tr(S::BatteryModeTitle), batteryModeLabel(s.batteryMode), openBatteryModes);
+        l.add(uilang::tr(S::Rotate180Title), s.rotation == 3 ? uilang::tr(S::On) : uilang::tr(S::Off), []() {
             uint8_t rot = 1;
             gSettings.update([&](SettingsData& d) {
                 d.rotation = d.rotation == 3 ? 1 : 3;
@@ -861,28 +910,33 @@ void openCatDisplay() {
             gUi.setRotation(rot);
             gMenu.rebuild();
         });
-        l.add("สลับสีจอ (พื้นดำ/ขาว)", s.lcdInvert ? "แบบ 1" : "แบบ 2", []() {
-            bool inv = true;
-            gSettings.update([&](SettingsData& d) {
-                d.lcdInvert = !d.lcdInvert;
-                inv = d.lcdInvert;
-            });
-            gUi.setInvert(inv);
-            gMenu.rebuild();
-        });
-        l.addSubmenu("ปรับการแตะหน้าจอ", s.touchCal ? "ปรับแล้ว" : "ยังไม่ปรับ", []() { gUi.push(&gCalibration); });
+        l.add(uilang::tr(S::InvertColorsTitle),
+              s.lcdInvert ? uilang::tr(S::InvertStyle1) : uilang::tr(S::InvertStyle2), []() {
+                  bool inv = true;
+                  gSettings.update([&](SettingsData& d) {
+                      d.lcdInvert = !d.lcdInvert;
+                      inv = d.lcdInvert;
+                  });
+                  gUi.setInvert(inv);
+                  gMenu.rebuild();
+              });
+        l.addSubmenu(uilang::tr(S::TouchCalTitle),
+                     s.touchCal ? uilang::tr(S::TouchCalDone) : uilang::tr(S::TouchCalNotDone),
+                     []() { gUi.push(&gCalibration); });
     });
     gMenu.onTick = nullptr;
     gUi.push(&gMenu);
 }
 
 void openCatMedia() {
-    gMenu.setup("วิทยุ / MP3", [](ListScreen& l) {
+    gMenu.setup(uilang::tr(S::CatMedia), [](ListScreen& l) {
+        l.setTitle(uilang::tr(S::CatMedia));
         const SettingsData s = gSettings.get();
-        l.addSubmenu("เครื่องเล่น วิทยุ / MP3", gRadio.active() ? "กำลังเล่น" : "เปิดเครื่องเล่น",
+        l.addSubmenu(uilang::tr(S::RadioPlayerTitle),
+                     gRadio.active() ? uilang::tr(S::RadioPlaying) : uilang::tr(S::RadioOpenPlayer),
                      []() { gUi.push(&gRadioUi); });
-        l.addSubmenu("ความดังวิทยุ / เพลง", String(s.volume) + "%", []() {
-            openNumberPicker("ความดังวิทยุ / เพลง", 0, 100, 10, gSettings.get().volume / 10 * 10, "%",
+        l.addSubmenu(uilang::tr(S::RadioVolumeTitle), String(s.volume) + "%", []() {
+            openNumberPicker(uilang::tr(S::RadioVolumeTitle), 0, 100, 10, gSettings.get().volume / 10 * 10, "%",
                              [](int v) { gSettings.update([&](SettingsData& d) { d.volume = (uint8_t)v; }); });
         });
     });
@@ -891,26 +945,29 @@ void openCatMedia() {
 }
 
 void openCatMemory() {
-    gMenu.setup("ความจำ & ประวัติ", [](ListScreen& l) {
+    gMenu.setup(uilang::tr(S::CatMemory), [](ListScreen& l) {
+        l.setTitle(uilang::tr(S::CatMemory));
         const SettingsData s = gSettings.get();
-        l.addSubmenu("การแจ้งเตือน & ประวัติคาดการณ์", "เตือน • ราคา • คาดการณ์ล่วงหน้า", []() { settingsui::openAlerts(); });
-        l.add("จัดความจำอัตโนมัติ", s.consolidate ? "เปิด" : "ปิด", []() {
+        l.addSubmenu(uilang::tr(S::AlertsMenuTitle), uilang::tr(S::AlertsMenuSub), []() { settingsui::openAlerts(); });
+        l.add(uilang::tr(S::AutoConsolidateTitle), s.consolidate ? uilang::tr(S::On) : uilang::tr(S::Off), []() {
             gSettings.update([](SettingsData& d) { d.consolidate = !d.consolidate; });
             gMenu.rebuild();
         }).valueColor = s.consolidate ? ui::OK : ui::DIM;
-        l.add("เริ่มบทสนทนาใหม่", "เคลียร์บริบทรอบนี้", []() {
+        l.add(uilang::tr(S::NewSessionTitle), uilang::tr(S::NewSessionHint), []() {
             if (gUi.host()) gUi.host()->uiNewSession();
             gUi.popToRoot();
         });
-        l.add("ล้างความจำระยะยาว", "facts + graph", []() {
-            gConfirm.ask("ล้างความจำ", "ลบทุกอย่างที่ผู้ช่วยจำเกี่ยวกับคุณ? ย้อนกลับไม่ได้", "ลบทั้งหมด", []() {
-                if (gUi.host()) gUi.host()->uiClearMemory();
-            });
+        l.add(uilang::tr(S::ClearMemoryTitle), "facts + graph", []() {
+            gConfirm.ask(uilang::tr(S::ClearMemoryTitle), uilang::tr(S::ClearMemoryConfirm),
+                         uilang::tr(S::DeleteAll), []() {
+                             if (gUi.host()) gUi.host()->uiClearMemory();
+                         });
         }).valueColor = ui::ERR;
-        l.add("ล้างประวัติบทสนทนา", "episodes", []() {
-            gConfirm.ask("ล้างประวัติ", "ลบบันทึกบทสนทนาทั้งหมด? ย้อนกลับไม่ได้", "ลบทั้งหมด", []() {
-                if (gUi.host()) gUi.host()->uiClearHistory();
-            });
+        l.add(uilang::tr(S::ClearHistoryTitle), "episodes", []() {
+            gConfirm.ask(uilang::tr(S::ClearHistoryTitle), uilang::tr(S::ClearHistoryConfirm),
+                         uilang::tr(S::DeleteAll), []() {
+                             if (gUi.host()) gUi.host()->uiClearHistory();
+                         });
         }).valueColor = ui::ERR;
     });
     gMenu.onTick = nullptr;
@@ -918,21 +975,28 @@ void openCatMemory() {
 }
 
 void openCatSystem() {
-    gMenu.setup("ระบบ & อัปเดต", [](ListScreen& l) {
-        l.addSubmenu("ข้อมูลระบบ", "สถานะฮาร์ดแวร์ & เครือข่าย", []() { gUi.push(&gInfo); });
+    gMenu.setup(uilang::tr(S::CatSystem), [](ListScreen& l) {
+        l.setTitle(uilang::tr(S::CatSystem));
+        const SettingsData s = gSettings.get();
+        l.addSubmenu(uilang::tr(S::UiLanguageTitle), uiLanguageLabel(s.uiLanguage), openUiLanguage);
+        l.addSubmenu(uilang::tr(S::SystemInfoTitle), uilang::tr(S::SystemInfoSub), []() { gUi.push(&gInfo); });
         {
             const OtaUpdater::State os = gOta.state();
             String v = "v" FIRMWARE_VERSION;
-            if (os == OtaUpdater::State::Available) v = "มี v" + gOta.latest();
-            ListScreen::Item& up = l.addSubmenu("อัปเดตเฟิร์มแวร์ (OTA)", v, openUpdate);
+            if (os == OtaUpdater::State::Available) {
+                char buf[40];
+                snprintf(buf, sizeof(buf), uilang::tr(S::OtaHasUpdateFmt), gOta.latest().c_str());
+                v = buf;
+            }
+            ListScreen::Item& up = l.addSubmenu(uilang::tr(S::OtaSubTitle), v, openUpdate);
             if (os == OtaUpdater::State::Available) up.valueColor = ui::OK;
         }
-        l.add("ทดสอบ API Key", "", []() {
+        l.add(uilang::tr(S::ApiKeyTest), "", []() {
             if (gUi.host()) gUi.host()->uiApiTest();
             gUi.popToRoot();
         });
-        l.add("รีสตาร์ทเครื่อง", "", []() {
-            gConfirm.ask("รีสตาร์ท", "รีสตาร์ทเครื่องตอนนี้?", "รีสตาร์ท", []() {
+        l.add(uilang::tr(S::RestartTitle), "", []() {
+            gConfirm.ask(uilang::tr(S::RestartBtn), uilang::tr(S::RestartConfirm), uilang::tr(S::RestartBtn), []() {
                 if (gUi.host()) gUi.host()->uiRestart();
                 else ESP.restart();
             });
@@ -1072,7 +1136,7 @@ public:
             if (p == _page) c.fillSmoothRoundRect(dx - 9, ui::H - 13, 18, 8, 4, ui::ACCENT);
             else c.fillSmoothCircle(dx, ui::H - 9, 4, 0x4208);
         }
-        gUi.drawTitle(c, "ตั้งค่า", true);
+        gUi.drawTitle(c, uilang::tr(S::SettingsTitle), true);
         (void)s;
         (void)joined;
         return;
@@ -1107,9 +1171,9 @@ public:
         c.drawString(">", 208, 229);
 
         // Title bar + page badge
-        gUi.drawTitle(c, "ตั้งค่า", true);
+        gUi.drawTitle(c, uilang::tr(S::SettingsTitle), true);
         char pageBadge[32];
-        snprintf(pageBadge, sizeof(pageBadge), "หน้า %d/%d", _page + 1, kPages);
+        snprintf(pageBadge, sizeof(pageBadge), uilang::tr(S::PageOf), _page + 1, kPages);
         gUi.drawFitted(c, pageBadge, ui::W - 12, ui::kTitleH / 2, 110, gUi.thai20(), ui::ACCENT,
                        textdatum_t::middle_right);
     }
@@ -1227,33 +1291,25 @@ private:
     void drawTile(LGFX_Sprite& c, int idx, int x, int y) {
         static const uint16_t kTileColors[kCatCount] = {0x0548, 0x14BF, 0x699F, 0xE2E4, 0xD460,
                                                         0x0576, 0xB133, 0x337D, 0x2B9F};
-        static const char* const kNames[kCatCount] = {"Wi-Fi",  "ผู้ช่วย", "สมอง AI", "เสียง",
-                                                      "หน้าจอ", "เพลง",   "ความจำ",  "ระบบ", "ภาษา"};
+        static const S kNames[kCatCount] = {S::CatWifiShort,   S::CatPersonaShort, S::CatAi,
+                                            S::CatAudioShort,  S::CatDisplayShort, S::CatMediaShort,
+                                            S::CatMemory,      S::CatSystemShort,  S::CatLangShort};
         const int cx = x + kTileW / 2, cy = y + 36;
         if (_pressed == idx) c.fillSmoothCircle(cx, cy, 33, 0x2945);
         c.fillSmoothCircle(cx, cy, 28, kTileColors[idx]);
         drawIcon(c, idx, cx, cy, kTileColors[idx]);
-        gUi.drawFitted(c, kNames[idx], cx, y + 78, kTileW - 8, gUi.thai20(), ui::TEXT, textdatum_t::middle_center);
+        gUi.drawFitted(c, uilang::tr(kNames[idx]), cx, y + 78, kTileW - 8, gUi.thai20(), ui::TEXT,
+                       textdatum_t::middle_center);
     }
 #endif
 
     void drawCard(LGFX_Sprite& c, int idx, int x, int y, const SettingsData& s, const String& joined) {
         static const uint16_t kBadgeColors[kCatCount] = {
-            0x0548,  // 0: Emerald Green (Wi-Fi)
-            0x14BF,  // 1: Ocean Blue (Persona)
-            0x699F,  // 2: Royal Purple (AI Brain)
-            0xE2E4,  // 3: Coral Orange (Audio/Mic)
-            0xD460,  // 4: Amber Gold (Display/Clock)
-            0x0576,  // 5: Teal Cyan (Radio / MP3)
-            0xB133,  // 6: Rose Magenta (Memory)
-            0x337D,  // 7: Slate Blue (System/OTA)
-            0x2B9F   // 8: T238 language modes
+            0x0548, 0x14BF, 0x699F, 0xE2E4, 0xD460, 0x0576, 0xB133, 0x337D, 0x2B9F
         };
-        static const char* const kTitles[kCatCount] = {
-            "Wi-Fi & เน็ต", "ผู้ช่วย", "สมอง AI", "เสียง & ไมค์",  // T215: short enough for the 24 px font
-            "จอ & พักจอ",  "วิทยุ / เพลง",   "ความจำ",  "ระบบ",
-            "โหมดภาษา"  // T238
-        };
+        static const S kTitles[kCatCount] = {S::CatWifi,   S::CatPersonaShort, S::CatAi,
+                                             S::CatAudio,  S::CatDisplay,      S::CatMedia,
+                                             S::CatMemory, S::CatSystemShort,  S::CatLang};
 
         const bool pressed = (_pressed == idx);
         const uint16_t badgeCol = kBadgeColors[idx];
@@ -1261,7 +1317,8 @@ private:
         c.drawRoundRect(x, y, kCardW, kCardH, 14, pressed ? badgeCol : 0x2945);
 
         drawIcon(c, idx, x + 26, y + 28, badgeCol);
-        gUi.drawFitted(c, kTitles[idx], x + 50, y + 28, kCardW - 56, gUi.thai20(), ui::TEXT, textdatum_t::middle_left);
+        gUi.drawFitted(c, uilang::tr(kTitles[idx]), x + 50, y + 28, kCardW - 56, gUi.thai20(), ui::TEXT,
+                       textdatum_t::middle_left);
 
         String sub;
         uint16_t subCol = 0xAD55;
@@ -1271,7 +1328,7 @@ private:
                     sub = joined;
                     subCol = ui::OK;
                 } else {
-                    sub = s.wifiSsid[0] ? "ไม่ได้เชื่อมต่อ" : "ยังไม่ตั้งค่า";
+                    sub = s.wifiSsid[0] ? uilang::tr(S::WifiNotConnected) : uilang::tr(S::NotSet);
                     subCol = ui::WARN;
                 }
                 break;
@@ -1280,37 +1337,39 @@ private:
                 subCol = ui::ACCENT;
                 break;
             case 2: {
-                // T272: Gemini 4 Live / 4 Live Thinking (index 3 / 4) were shown as "3.1 Flash"
                 static const char* const kShort[] = {"3.8 Live", "3.8 Thinking", "3.1 Flash", "4 Live", "4 Thinking"};
                 static_assert(sizeof(kShort) / sizeof(kShort[0]) == (size_t)LiveModel::Count, "kShort size mismatch");
                 sub = kShort[s.model < (uint8_t)LiveModel::Count ? s.model : (uint8_t)LiveModel::Live4];
-                sub += String(" • ") + aiLanguageId(s.language);
+                sub += String(" • ") + uiLanguageId(s.uiLanguage) + "/" + aiLanguageId(s.language);
                 break;
             }
             case 3:
-                sub = "AI " + String(s.aiVolume) + "% • ไมค์ " + String(s.micGain);
+                sub = "AI " + String(s.aiVolume) + "% • " + uilang::pick("ไมค์ ", "Mic ", "麦 ", "Mic ", "Mik ") +
+                      String(s.micGain);
                 break;
             case 4:
                 sub = String(clockThemeLabel(s.clockTheme));
                 subCol = ui::ACCENT;
                 break;
             case 5:
-                sub = gRadio.active() ? "กำลังเล่นวิทยุ/เพลง" : "วิทยุ • MP3";
+                sub = gRadio.active() ? uilang::tr(S::CatMediaSubPlaying) : uilang::tr(S::CatMediaSubIdle);
                 if (gRadio.active()) subCol = ui::OK;
                 break;
             case 6:
-                sub = s.consolidate ? "สรุปอัตโนมัติ: เปิด" : "สรุปอัตโนมัติ: ปิด";
+                sub = s.consolidate ? uilang::tr(S::CatMemAutoOn) : uilang::tr(S::CatMemAutoOff);
                 break;
             case 7:
                 if (gOta.state() == OtaUpdater::State::Available) {
-                    sub = "มีอัปเดต v" + gOta.latest();
+                    char buf[40];
+                    snprintf(buf, sizeof(buf), uilang::tr(S::OtaHasUpdateFmt), gOta.latest().c_str());
+                    sub = buf;
                     subCol = ui::OK;
                 } else {
-                    sub = "v" FIRMWARE_VERSION " • ปกติ";
+                    sub = String("v") + FIRMWARE_VERSION + " • " + uilang::tr(S::Normal);
                 }
                 break;
             case 8:
-                sub = "แปล • สอน • ประชุม";
+                sub = uilang::tr(S::CatLangSub);
                 subCol = ui::ACCENT;
                 break;
         }
@@ -1362,7 +1421,7 @@ void ConfirmScreen::draw(LGFX_Sprite& c) {
         c.drawString(part.c_str(), ui::W / 2, y);
         y += 32;
     }
-    gUi.drawButton(c, 12, 186, 142, 44, "ยกเลิก", ui::PANEL_HI);
+    gUi.drawButton(c, 12, 186, 142, 44, uilang::tr(S::Cancel), ui::PANEL_HI);
     gUi.drawButton(c, 166, 186, 142, 44, _ok.c_str(), 0x9800);
 }
 
@@ -1385,7 +1444,7 @@ void InfoScreen::tick(uint32_t now, float dt) {
 
 void InfoScreen::draw(LGFX_Sprite& c) {
     c.fillScreen(ui::BG);
-    gUi.drawTitle(c, "ข้อมูลระบบ", true);
+    gUi.drawTitle(c, uilang::tr(S::SystemInfoTitle), true);
     c.setFont(gUi.thai20());
     c.setTextColor(ui::TEXT);
     c.setTextDatum(textdatum_t::top_left);
@@ -1474,15 +1533,15 @@ void CalibrationScreen::draw(LGFX_Sprite& c) {
     c.setTextColor(ui::TEXT);
     c.setTextDatum(textdatum_t::middle_center);
     if (_doneAt) {
-        c.drawString("ปรับการแตะเรียบร้อย", ui::W / 2, ui::H / 2);
+        c.drawString(uilang::tr(S::TouchCalFinished), ui::W / 2, ui::H / 2);
         return;
     }
     char buf[64];
-    snprintf(buf, sizeof(buf), "แตะกลางวงกลม (%d/3)", _index + 1);
+    snprintf(buf, sizeof(buf), uilang::tr(S::TouchCalPromptFmt), _index + 1);
     c.drawString(buf, ui::W / 2, ui::H / 2 - 8);
     c.setFont(gUi.thai20());
     c.setTextColor(_failed ? ui::WARN : ui::DIM);
-    c.drawString(_failed ? "จุดไม่สอดคล้องกัน ลองใหม่อีกครั้ง" : "ใช้ปลายนิ้วแตะให้ตรงที่สุด", ui::W / 2, ui::H / 2 + 26);
+    c.drawString(_failed ? uilang::tr(S::TouchCalHintBad) : uilang::tr(S::TouchCalHintOk), ui::W / 2, ui::H / 2 + 26);
     const int tx = kTargets[_index][0], ty = kTargets[_index][1];
     const bool pulse = (millis() / 400) % 2;
     c.drawCircle(tx, ty, 16, ui::ACCENT);
@@ -1546,43 +1605,39 @@ void sendAlertEdit(const UiAlertEdit& e) {
 }
 
 const char* repeatTh(uint8_t r) {
-    static const char* const kRep[] = {"ครั้งเดียว", "ทุกวัน", "วันทำงาน (จ.–ศ.)", "ทุกสัปดาห์"};
-    return kRep[r < 4 ? r : 0];
+    static const S kRep[] = {S::RepeatOnce, S::RepeatDaily, S::RepeatWeekdays, S::RepeatWeekly};
+    return uilang::tr(kRep[r < 4 ? r : 0]);
 }
 
-// "วันนี้" / "พรุ่งนี้" / "ศ. 31 ต.ค." for a local day
 String dayTh(time_t t) {
-    static const char* const kDay[] = {"อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."};
-    static const char* const kMon[] = {"ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
-                                       "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."};
     const time_t now = time(nullptr);
     struct tm a{}, b{};
     localtime_r(&t, &a);
     localtime_r(&now, &b);
     const long days = (long)((t - a.tm_hour * 3600 - a.tm_min * 60 - a.tm_sec) -
                              (now - b.tm_hour * 3600 - b.tm_min * 60 - b.tm_sec) + 43200) / 86400;
-    if (days == 0) return "วันนี้";
-    if (days == 1) return "พรุ่งนี้";
-    char buf[32];
-    snprintf(buf, sizeof(buf), "%s %d %s", kDay[a.tm_wday % 7], a.tm_mday, kMon[a.tm_mon % 12]);
+    if (days == 0) return uilang::tr(S::Today);
+    if (days == 1) return uilang::tr(S::Tomorrow);
+    char buf[40];
+    uilang::formatDateShort(buf, sizeof(buf), a.tm_wday, a.tm_mday, a.tm_mon);
     return buf;
 }
 
 String clockTh(time_t t) {
     struct tm a{};
     localtime_r(&t, &a);
-    char buf[12];
-    snprintf(buf, sizeof(buf), "%02d:%02d น.", a.tm_hour, a.tm_min);
+    char buf[16];
+    uilang::formatClockHM(buf, sizeof(buf), a.tm_hour, a.tm_min);
     return buf;
 }
 
 String leftTh(uint32_t due) {
     const long s = (long)due - (long)time(nullptr);
-    if (s <= 0) return "ครบเวลาแล้ว";
-    char buf[40];
-    if (s < 60) snprintf(buf, sizeof(buf), "อีก %ld วินาที", s);
-    else if (s < 3600) snprintf(buf, sizeof(buf), "อีก %ld นาที", (s + 59) / 60);
-    else snprintf(buf, sizeof(buf), "อีก %ld ชม. %ld นาที", s / 3600, (s % 3600) / 60);
+    if (s <= 0) return uilang::tr(S::TimeUp);
+    char buf[48];
+    if (s < 60) snprintf(buf, sizeof(buf), uilang::tr(S::InSecFmt), (int)s);
+    else if (s < 3600) snprintf(buf, sizeof(buf), uilang::tr(S::InMinFmt), (int)((s + 59) / 60));
+    else snprintf(buf, sizeof(buf), uilang::tr(S::InHrMinFmt), (int)(s / 3600), (int)((s % 3600) / 60));
     return buf;
 }
 
@@ -1619,14 +1674,12 @@ uint32_t withDayAndTime(uint32_t due, int addDaysFromToday, int hour, int minute
 }
 
 String pastDayClockTh(uint32_t epoch) {
-    if (!epoch) return "ไม่ทราบเวลา";
+    if (!epoch) return uilang::tr(S::UnknownTime);
     const time_t t = (time_t)epoch;
     struct tm a{};
     localtime_r(&t, &a);
-    static const char* const kMon[] = {"ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
-                                       "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."};
-    char buf[32];
-    snprintf(buf, sizeof(buf), "%d %s %02d:%02d", a.tm_mday, kMon[a.tm_mon % 12], a.tm_hour, a.tm_min);
+    char buf[40];
+    uilang::formatDayMonthTime(buf, sizeof(buf), a.tm_mday, a.tm_mon, a.tm_hour, a.tm_min);
     return buf;
 }
 
@@ -1661,7 +1714,7 @@ String anticStatusShort(const UiAnticView& v, uint16_t& col) {
     }
     if (!v.notify) {
         col = ui::DIM;
-        return "ไม่แจ้ง";
+        return uilang::tr(S::AnticStatusSkip);
     }
     if (v.status == 1) {
         col = ui::OK;
@@ -1674,41 +1727,42 @@ String anticStatusShort(const UiAnticView& v, uint16_t& col) {
     }
     if (v.status == 3) {
         col = ui::DIM;
-        snprintf(b, sizeof(b), "%d แท่ง %+.1fR", v.bars, v.resultR);
+        snprintf(b, sizeof(b), "%d%s %+.1fR", v.bars, uilang::pick(" แท่ง", "b", "根", " nến", " bar"), v.resultR);
         return b;
     }
     col = ui::WARN;
-    return "รอผล";
+    return uilang::tr(S::AnticStatusWaiting);
 }
 
 String anticStatusLong(const UiAnticView& v, uint16_t& col) {
-    char b[80];
+    char b[96];
+    const char* barU = uilang::pick("แท่ง", "bars", "根K线", "nến", "bar");
     if (v.status == 4) {
         col = ui::DIM;
-        snprintf(b, sizeof(b), "ครบ %d แท่ง • ขยับ %+.2f ATR", v.bars, v.move);
+        snprintf(b, sizeof(b), "%d %s • %+.2f ATR", v.bars, barU, v.move);
         return b;
     }
     if (!v.notify) {
         col = ui::DIM;
-        return "รอวัดผล 12 แท่ง";
+        return uilang::tr(S::AnticStatusWait12);
     }
     if (v.status == 1) {
         col = ui::OK;
-        snprintf(b, sizeof(b), "ชน TP (%+.2fR / %d แท่ง)", v.resultR, v.bars);
+        snprintf(b, sizeof(b), "TP (%+.2fR / %d %s)", v.resultR, v.bars, barU);
         return b;
     }
     if (v.status == 2) {
         col = ui::ERR;
-        snprintf(b, sizeof(b), "ชน SL (-1R / %d แท่ง)", v.bars);
+        snprintf(b, sizeof(b), "SL (-1R / %d %s)", v.bars, barU);
         return b;
     }
     if (v.status == 3) {
         col = ui::DIM;
-        snprintf(b, sizeof(b), "ครบ %d แท่ง (%+.2fR)", v.bars, v.resultR);
+        snprintf(b, sizeof(b), "%d %s (%+.2fR)", v.bars, barU, v.resultR);
         return b;
     }
     col = ui::WARN;
-    return "กำลังติดตามผลบนกราฟ";
+    return uilang::tr(S::AnticStatusTracking);
 }
 
 void openAlertDetail(UiAlert::Kind kind, uint32_t id);
@@ -1755,28 +1809,29 @@ void rebuildOnChange(ListScreen& l, uint32_t now) {
 }
 
 void openAnticViewDetail(size_t idx) {
-    gAnticDetail.setup("รายละเอียดคาดการณ์", [idx](ListScreen& l) {
+    gAnticDetail.setup(uilang::tr(S::AnticDetailTitle), [idx](ListScreen& l) {
         if (idx >= gAnticViews.size()) {
-            l.add("ไม่มีข้อมูล", "", nullptr);
+            l.add(uilang::tr(S::AnticNoData), "", nullptr);
             return;
         }
         const UiAnticView& v = gAnticViews[idx];
         l.add(anticShortName(v.name, v.symbol), String(anticShortSymbol(v.symbol)) + " • TF " + v.timeframe, nullptr).valueColor = ui::ACCENT;
-        l.add("เวลาประเมิน", pastDayClockTh(v.epoch), nullptr);
-        ListScreen::Item& dec = l.add("การตัดสินใจ",
-                                      v.notify ? ("แจ้งเตือน • มั่นใจ " + String((unsigned)v.confidence) + "%")
-                                               : ("ข้าม (ยังไม่แจ้ง) • " + String((unsigned)v.confidence) + "%"),
-                                      nullptr);
+        l.add(uilang::tr(S::AnticEvalTime), pastDayClockTh(v.epoch), nullptr);
+        ListScreen::Item& dec =
+            l.add(uilang::tr(S::AnticDecision),
+                  v.notify ? (String(uilang::tr(S::AnticNotify)) + " • " + String((unsigned)v.confidence) + "%")
+                           : (String(uilang::tr(S::AnticSkip)) + " • " + String((unsigned)v.confidence) + "%"),
+                  nullptr);
         dec.valueColor = v.notify ? ui::OK : ui::DIM;
-        ListScreen::Item& bias = l.add("มุมมอง & ราคา", String(anticBiasTh(v.bias)) + " @ " + priceTh(v.price), nullptr);
+        ListScreen::Item& bias = l.add(uilang::tr(S::AnticBiasPrice), String(anticBiasTh(v.bias)) + " @ " + priceTh(v.price), nullptr);
         bias.valueColor = v.bias > 0 ? ui::OK : (v.bias < 0 ? ui::ERR : ui::DIM);
         if (v.sl > 0) l.add("SL", priceTh(v.sl), nullptr).valueColor = ui::ERR;
         if (v.tp > 0) l.add("TP", priceTh(v.tp), nullptr).valueColor = ui::OK;
         uint16_t resCol = ui::DIM;
         const String resTxt = anticStatusLong(v, resCol);
-        l.add("ผลลัพธ์จริง", resTxt, nullptr).valueColor = resCol;
+        l.add(uilang::tr(S::AnticActualResult), resTxt, nullptr).valueColor = resCol;
         if (v.reason[0]) {
-            const String full = String("เหตุผล: ") + v.reason;
+            const String full = String(uilang::tr(S::AnticReasonPrefix)) + v.reason;
             const lgfx::IFont* font = gUi.thai26();
             const auto lines = textwrap::wrap(full.c_str(), full.length(), ui::W - 40, [&](uint32_t cp) -> int {
                 if (cp > 0xFFFF) return 12;
@@ -1795,7 +1850,7 @@ void openAnticViewDetail(size_t idx) {
 }
 
 void openAnticPeriodPicker() {
-    gSubPicker.setup("ช่วงเวลาสถิติ", [](ListScreen& l) {
+    gSubPicker.setup(uilang::tr(S::AnticPeriodTitle), [](ListScreen& l) {
         for (uint8_t p = 0; p < anticstats::kPeriodCount; p++) {
             ListScreen::Item& it = l.add(anticstats::periodLabel(p), "", [p]() {
                 gAnticPeriod = p;
@@ -1809,7 +1864,7 @@ void openAnticPeriodPicker() {
 }
 
 void openAnticDashboard() {
-    gAnticDash.setup("แดชบอร์ดสถิติ", [](ListScreen& l) {
+    gAnticDash.setup(uilang::tr(S::AnticDashTitle), [](ListScreen& l) {
         refreshAnticViews();
         const uint32_t now = (uint32_t)time(nullptr);
         const uint32_t start = now > 1700000000u ? anticstats::periodStart(gAnticPeriod, now, TIME_UTC_OFFSET_SEC) : 0;
@@ -1820,32 +1875,32 @@ void openAnticDashboard() {
             anticstats::add(t, v.notify, isTrade, v.status, v.resultR);
         }
 
-        l.addSubmenu("ช่วงเวลา", anticstats::periodLabel(gAnticPeriod), openAnticPeriodPicker).valueColor = ui::ACCENT;
+        l.addSubmenu(uilang::tr(S::AnticPeriodTitle), anticstats::periodLabel(gAnticPeriod), openAnticPeriodPicker).valueColor = ui::ACCENT;
 
-        ListScreen::Item& notifIt = l.addSubmenu("แจ้งเตือน", String(t.notify) + " ครั้ง", [t]() {
+        ListScreen::Item& notifIt = l.addSubmenu(uilang::tr(S::AnticNotify), String(t.notify) + " " + uilang::tr(S::Times), [t]() {
             if (t.notify > 0) openAnticList(true);
         });
         notifIt.valueColor = t.notify > 0 ? ui::OK : ui::DIM;
 
-        ListScreen::Item& skipIt = l.addSubmenu("ข้าม (ยังไม่แจ้ง)", String(t.skip) + " ครั้ง", [t]() {
+        ListScreen::Item& skipIt = l.addSubmenu(uilang::tr(S::AnticSkip), String(t.skip) + " " + uilang::tr(S::Times), [t]() {
             if (t.skip > 0) openAnticList(false);
         });
         skipIt.valueColor = ui::DIM;
 
-        String winStr = String(t.win) + " ครั้ง";
+        String winStr = String(t.win);
         if (t.winRatePct() >= 0) winStr += " (" + String(t.winRatePct()) + "%)";
-        l.add("ชนะ (ชน TP)", winStr, nullptr).valueColor = t.win > 0 ? ui::OK : ui::DIM;
+        l.add(String(uilang::tr(S::AnticWin)) + " (TP)", winStr, nullptr).valueColor = t.win > 0 ? ui::OK : ui::DIM;
 
-        l.add("แพ้ (ชน SL)", String(t.sl) + " ครั้ง", nullptr).valueColor = t.sl > 0 ? ui::ERR : ui::DIM;
+        l.add(String(uilang::tr(S::AnticLoss)) + " (SL)", String(t.sl) + " " + uilang::tr(S::Times), nullptr).valueColor = t.sl > 0 ? ui::ERR : ui::DIM;
 
         char plBuf[24];
         snprintf(plBuf, sizeof(plBuf), "%+.2f R", t.sumR);
-        l.add("กำไร/ขาดทุน (P/L)", plBuf, nullptr).valueColor = t.sumR > 0.001 ? ui::OK : (t.sumR < -0.001 ? ui::ERR : ui::DIM);
+        l.add(uilang::tr(S::AnticPL), plBuf, nullptr).valueColor = t.sumR > 0.001 ? ui::OK : (t.sumR < -0.001 ? ui::ERR : ui::DIM);
 
-        l.add("กำลังติดตามผล", String(t.open) + " ไม้", nullptr).valueColor = t.open > 0 ? ui::WARN : ui::DIM;
+        l.add(uilang::tr(S::AnticOpen), String(t.open), nullptr).valueColor = t.open > 0 ? ui::WARN : ui::DIM;
 
         if (t.expired > 0) {
-            l.add("หมดเวลาติดตาม", String(t.expired) + " ไม้", nullptr).valueColor = ui::DIM;
+            l.add(uilang::tr(S::AnticExpired), String(t.expired), nullptr).valueColor = ui::DIM;
         }
     });
     gAnticDash.onTick = nullptr;
@@ -1853,7 +1908,7 @@ void openAnticDashboard() {
 }
 
 void openAnticList(bool notifyOnly) {
-    const char* title = notifyOnly ? "รายการแจ้งเตือน" : "รายการที่ข้าม";
+    const char* title = notifyOnly ? uilang::tr(S::AnticNotifyListTitle) : uilang::tr(S::AnticSkipListTitle);
     gAnticList.setup(title, [notifyOnly](ListScreen& l) {
         refreshAnticViews();
         int count = 0;
@@ -1861,8 +1916,9 @@ void openAnticList(bool notifyOnly) {
             const UiAnticView& v = gAnticViews[i];
             if (v.notify != notifyOnly) continue;
             count++;
-            if (count > 80) break;  // T192: 240 answers are kept now - the newest 80 of a kind fit the list
-            const String rowTitle = String(v.notify ? "[แจ้ง] " : "[ข้าม] ") + anticShortName(v.name, v.symbol) + " " + v.timeframe +
+            if (count > 80) break;
+            const String tag = "[" + String(v.notify ? uilang::tr(S::AnticTabNotify) : uilang::tr(S::AnticTabSkip)) + "] ";
+            const String rowTitle = tag + anticShortName(v.name, v.symbol) + " " + v.timeframe +
                                     (v.bias ? (String(" ") + anticBiasTh(v.bias)) : String(""));
             uint16_t col = ui::DIM;
             const String st = anticStatusShort(v, col);
@@ -1871,7 +1927,7 @@ void openAnticList(bool notifyOnly) {
             it.valueColor = col;
         }
         if (count == 0) {
-            l.add(notifyOnly ? "ยังไม่มีรายการแจ้งเตือน" : "ยังไม่มีรายการที่ข้าม", "", nullptr);
+            l.add(notifyOnly ? uilang::tr(S::AnticNoNotify) : uilang::tr(S::AnticNoSkip), "", nullptr);
         }
     });
     gAnticList.onTick = nullptr;
@@ -1924,7 +1980,7 @@ public:
 
     void draw(LGFX_Sprite& c) override {
         c.fillScreen(ui::BG);
-        gUi.drawTitle(c, "การแจ้งเตือน", true);
+        gUi.drawTitle(c, uilang::tr(S::AlertsHubTitle), true);
 
         const int anticCount = (int)gAnticViews.size();
         int watchCount = 0;
@@ -1939,7 +1995,7 @@ public:
 #if defined(LCD_SQUARE_PANEL)
         // T230: the smartwatch grid of the launcher - a big disc, the name, a count badge on the disc
         static const uint16_t kCol[4] = {0x799F, 0x0548, 0xD460, 0x0576};
-        static const char* const kName[4] = {"คาดการณ์", "เฝ้ากราฟ", "เตือนราคา", "ตั้งเตือน"};
+        static const S kName[4] = {S::AlertAnticTitle, S::AlertWatchTitle, S::AlertPriceTitle, S::AlertRemTitle};
         const int counts[4] = {anticCount, watchCount, priceCount, remCount};
         for (int i = 0; i < 4; i++) {
             const int x = (i % 2) * (ui::W / 2), y = ui::kTitleH + (i / 2) * kTileH;
@@ -1947,7 +2003,8 @@ public:
             if (_pressed == i) c.fillSmoothCircle(cx, cy, 33, 0x2945);
             c.fillSmoothCircle(cx, cy, 28, kCol[i]);
             drawHubIcon(c, i, cx, cy, kCol[i]);
-            gUi.drawFitted(c, kName[i], cx, y + 82, ui::W / 2 - 8, gUi.thai20(), ui::TEXT, textdatum_t::middle_center);
+            gUi.drawFitted(c, uilang::tr(kName[i]), cx, y + 82, ui::W / 2 - 8, gUi.thai20(), ui::TEXT,
+                           textdatum_t::middle_center);
             if (counts[i] > 0) {  // the count, a badge on the disc's corner
                 char n[8];
                 snprintf(n, sizeof(n), "%d", counts[i] > 999 ? 999 : counts[i]);
@@ -2065,13 +2122,14 @@ public:
                     return;
                 }
                 if (e.x >= ui::W - 36 && e.y < ui::kTitleH) {
-                    gConfirm.ask("ล้างประวัติคาดการณ์", "ลบประวัติที่แจ้งคาดการณ์ล่วงหน้าทั้งหมด? ย้อนกลับไม่ได้", "ลบทั้งหมด", [this]() {
-                        if (gUi.host()) gUi.host()->uiClearAnticViews();
-                        fetchAnticViews();
-                        rebuildIndices();
-                        _cardIdx = 0;
-                        _scrollX = 0;
-                    });
+                    gConfirm.ask(uilang::tr(S::AnticClearTitle), uilang::tr(S::AnticClearConfirm),
+                                 uilang::tr(S::DeleteAll), [this]() {
+                                     if (gUi.host()) gUi.host()->uiClearAnticViews();
+                                     fetchAnticViews();
+                                     rebuildIndices();
+                                     _cardIdx = 0;
+                                     _scrollX = 0;
+                                 });
                     return;
                 }
                 if (e.y < ui::kTitleH) {
@@ -2235,26 +2293,31 @@ void AlertsHubScreen::drawHubCard(LGFX_Sprite& c, int idx, int x, int y, int ant
     const char* title = "";
     String sub = "";
 
+    char subBuf[64];
     switch (idx) {
-        case 0:  // Anticipation History
-            badgeCol = 0x799F;  // Purple
-            title = "คาดการณ์";  // T215: fits the tile in the 24 px font
-            sub = anticCount > 0 ? (String(anticCount) + " รายการ • สถิติ") : String("ยังไม่มีประวัติ");
+        case 0:
+            badgeCol = 0x799F;
+            title = uilang::tr(S::AlertAnticTitle);
+            if (anticCount > 0) snprintf(subBuf, sizeof(subBuf), uilang::tr(S::AlertItemsStatsFmt), anticCount), sub = subBuf;
+            else sub = uilang::tr(S::AlertNoHistory);
             break;
-        case 1:  // Anticipation Watches
-            badgeCol = 0x0548;  // Emerald Green
-            title = "เฝ้ากราฟ";
-            sub = watchCount > 0 ? (String(watchCount) + " สินทรัพย์เฝ้าอยู่") : String("ไม่มีงานเฝ้า");
+        case 1:
+            badgeCol = 0x0548;
+            title = uilang::tr(S::AlertWatchTitle);
+            if (watchCount > 0) snprintf(subBuf, sizeof(subBuf), uilang::tr(S::AlertWatchesActiveFmt), watchCount), sub = subBuf;
+            else sub = uilang::tr(S::AlertNoWatches);
             break;
-        case 2:  // Price Alerts
-            badgeCol = 0xD460;  // Amber Gold
-            title = "เตือนราคา";
-            sub = priceCount > 0 ? (String(priceCount) + " รายการที่ตั้งไว้") : String("ไม่มีรายการ");
+        case 2:
+            badgeCol = 0xD460;
+            title = uilang::tr(S::AlertPriceTitle);
+            if (priceCount > 0) snprintf(subBuf, sizeof(subBuf), uilang::tr(S::AlertItemsSetFmt), priceCount), sub = subBuf;
+            else sub = uilang::tr(S::AlertNoItems);
             break;
-        case 3:  // Reminders / Timers
-            badgeCol = 0x0576;  // Teal Cyan
-            title = "ตั้งเตือน";
-            sub = remCount > 0 ? (String(remCount) + " รายการที่ตั้งไว้") : String("ไม่มีรายการ");
+        case 3:
+            badgeCol = 0x0576;
+            title = uilang::tr(S::AlertRemTitle);
+            if (remCount > 0) snprintf(subBuf, sizeof(subBuf), uilang::tr(S::AlertItemsSetFmt), remCount), sub = subBuf;
+            else sub = uilang::tr(S::AlertNoItems);
             break;
     }
 
@@ -2324,7 +2387,7 @@ void AnticCardViewerScreen::drawTopBar(LGFX_Sprite& c) {
     c.drawString("<", 18, ui::kTitleH / 2);
 
     // 3 Filter Tabs
-    const char* tabs[3] = {"ทั้งหมด", "แจ้ง", "ข้าม"};
+    const char* tabs[3] = {uilang::tr(S::AnticTabAll), uilang::tr(S::AnticTabNotify), uilang::tr(S::AnticTabSkip)};
     const int tabX[3] = {kCompact ? 34 : 48, kCompact ? 96 : 114, kCompact ? 150 : 174};
     const int tabW[3] = {kCompact ? 58 : 62, kCompact ? 50 : 56, kCompact ? 50 : 56};
     for (int i = 0; i < 3; i++) {
@@ -2395,7 +2458,7 @@ void AnticCardViewerScreen::drawDashboardCard(LGFX_Sprite& c, int baseX) {
     c.setFont(gUi.thai20());
     c.setTextDatum(textdatum_t::middle_left);
     c.setTextColor(kColWinText);
-    c.drawString("ชนะ", x + 10, row1Y + 15);  // T218: "ชนะ (TP)" ran into "45 (45%)" in the 24 px font (green = TP)
+    c.drawString(uilang::tr(S::AnticWin), x + 10, row1Y + 15);
     String winStr = String(t.win);
     if (t.winRatePct() >= 0) winStr += " (" + String(t.winRatePct()) + "%)";
     c.setTextDatum(textdatum_t::middle_right);
@@ -2409,17 +2472,17 @@ void AnticCardViewerScreen::drawDashboardCard(LGFX_Sprite& c, int baseX) {
     c.setFont(gUi.thai20());
     c.setTextDatum(textdatum_t::middle_left);
     c.setTextColor(kColLossText);
-    c.drawString("แพ้", lossX + 6, row1Y + 15);
+    c.drawString(uilang::tr(S::AnticLoss), lossX + 6, row1Y + 15);
     c.setTextDatum(textdatum_t::middle_right);
     c.setTextColor(ui::TEXT);
-    c.drawString((String(t.sl) + " ครั้ง").c_str(), lossX + boxW - 6, row1Y + 15);
+    c.drawString((String(t.sl) + " " + uilang::tr(S::Times)).c_str(), lossX + boxW - 6, row1Y + 15);
 
     // Row 2: Net P/L Hero Box
     const int plY = y + 66;
     c.fillSmoothRoundRect(x + 6, plY, w - 12, 34, 6, ui::PANEL_HI);
     c.drawRoundRect(x + 6, plY, w - 12, 34, 6, ui::LINE);
-    gUi.drawFitted(c, kCompact ? "กำไร/ขาดทุน:" : "กำไร/ขาดทุน (P/L):", x + 12, plY + 17, w - 108, gUi.thai20(),
-                   ui::TEXT, textdatum_t::middle_left);
+    gUi.drawFitted(c, kCompact ? uilang::tr(S::AnticPLShort) : uilang::tr(S::AnticPL), x + 12, plY + 17, w - 108,
+                   gUi.thai20(), ui::TEXT, textdatum_t::middle_left);
 
     char plBuf[24];
     snprintf(plBuf, sizeof(plBuf), "%+.2f R", t.sumR);
@@ -2434,25 +2497,25 @@ void AnticCardViewerScreen::drawDashboardCard(LGFX_Sprite& c, int baseX) {
     // Notify pill
     c.fillSmoothRoundRect(x + 6, row3Y, pW, 28, 4, ui::PANEL_HI);
     c.drawRoundRect(x + 6, row3Y, pW, 28, 4, ui::LINE);
-    gUi.drawFitted(c, ("แจ้ง: " + String(t.notify)).c_str(), x + 6 + pW / 2, row3Y + 14, pW - 6, gUi.thai20(),
-                   t.notify > 0 ? kColWinText : ui::DIM, textdatum_t::middle_center);
+    gUi.drawFitted(c, (String(uilang::tr(S::AnticTabNotify)) + ": " + String(t.notify)).c_str(), x + 6 + pW / 2,
+                   row3Y + 14, pW - 6, gUi.thai20(), t.notify > 0 ? kColWinText : ui::DIM, textdatum_t::middle_center);
 
     // Skip pill
     const int skipX = x + 10 + pW;
     c.fillSmoothRoundRect(skipX, row3Y, pW, 28, 4, ui::PANEL_HI);
     c.drawRoundRect(skipX, row3Y, pW, 28, 4, ui::LINE);
-    gUi.drawFitted(c, ("ข้าม: " + String(t.skip)).c_str(), skipX + pW / 2, row3Y + 14, pW - 6, gUi.thai20(), ui::DIM,
-                   textdatum_t::middle_center);
+    gUi.drawFitted(c, (String(uilang::tr(S::AnticTabSkip)) + ": " + String(t.skip)).c_str(), skipX + pW / 2,
+                   row3Y + 14, pW - 6, gUi.thai20(), ui::DIM, textdatum_t::middle_center);
 
     // Open pill
     const int openX = x + 14 + pW * 2;
     c.fillSmoothRoundRect(openX, row3Y, pW, 28, 4, ui::PANEL_HI);
     c.drawRoundRect(openX, row3Y, pW, 28, 4, ui::LINE);
-    gUi.drawFitted(c, ("รอผล: " + String(t.open)).c_str(), openX + pW / 2, row3Y + 14, pW - 6, gUi.thai20(),
-                   t.open > 0 ? ui::WARN : ui::DIM, textdatum_t::middle_center);
+    gUi.drawFitted(c, (String(uilang::tr(S::AnticStatusWaiting)) + ": " + String(t.open)).c_str(), openX + pW / 2,
+                   row3Y + 14, pW - 6, gUi.thai20(), t.open > 0 ? ui::WARN : ui::DIM, textdatum_t::middle_center);
 
     // Row 4: Hint
-    gUi.drawFitted(c, "< ปัดซ้าย เพื่อดูรายการคาดการณ์ >", x + w / 2, y + 152, w - 12, gUi.thai20(), ui::ACCENT,
+    gUi.drawFitted(c, uilang::tr(S::AnticSwipeHint), x + w / 2, y + 152, w - 12, gUi.thai20(), ui::ACCENT,
                    textdatum_t::middle_center);
 }
 
@@ -2468,7 +2531,7 @@ void AnticCardViewerScreen::drawEventCard(LGFX_Sprite& c, int baseX, size_t view
     c.drawRoundRect(x, y, w, h, 8, ui::LINE);
 
     // Line 1: Header Badge (NOTIFY / SKIP) + Date/Time (T218: the badge sized to its text - the 24 px font overflowed it)
-    const char* badge = v.notify ? "แจ้งเตือน" : "ข้าม (SKIP)";  // (short: the RR goes beside it)
+    const char* badge = v.notify ? uilang::tr(S::AnticNotify) : uilang::tr(S::AnticSkip);
     c.setFont(gUi.thai20());
     const int badgeW = c.textWidth(badge) + 12;
     c.fillSmoothRoundRect(x + 6, y + 5, badgeW, 20, 4, v.notify ? kColWinBg : ui::PANEL_HI);
@@ -2531,7 +2594,8 @@ void AnticCardViewerScreen::drawEventCard(LGFX_Sprite& c, int baseX, size_t view
     const int gap = kCompact ? 2 : 4, sep = kCompact ? 6 : 12;
     const int body = c.textWidth(pxS.c_str()) + c.textWidth("SL") + gap + c.textWidth(slS.c_str()) + sep + c.textWidth("TP") + gap +
                      c.textWidth(tpS.c_str()) + sep;
-    const bool entryLabel = body + c.textWidth("เข้า") + gap <= w - 20;
+    const char* entLbl = uilang::tr(S::AnticEntryShort);
+    const bool entryLabel = body + c.textWidth(entLbl) + gap <= w - 20;
     c.setClipRect(x + 8, boxY, w - 16, 32);
     int cx = x + 10;
     auto put = [&](const char* s, uint16_t col, int after) {
@@ -2539,7 +2603,7 @@ void AnticCardViewerScreen::drawEventCard(LGFX_Sprite& c, int baseX, size_t view
         c.drawString(s, cx, boxY + 16);
         cx += c.textWidth(s) + after;
     };
-    if (entryLabel) put("เข้า", ui::DIM, gap);
+    if (entryLabel) put(entLbl, ui::DIM, gap);
     put(pxS.c_str(), ui::TEXT, sep);
     put("SL", kColLossText, gap);
     put(slS.c_str(), kColLossText, sep);
@@ -2579,10 +2643,10 @@ void AnticCardViewerScreen::drawBottomBar(LGFX_Sprite& c) {
     c.setTextDatum(textdatum_t::middle_center);
     c.setTextColor(ui::TEXT);
     if (_cardIdx == 0) {
-        c.drawString("แดชบอร์ดสถิติ", ui::W / 2, 227);
+        c.drawString(uilang::tr(S::AnticDashTitle), ui::W / 2, 227);
     } else {
         char buf[32];
-        snprintf(buf, sizeof(buf), "การ์ด %d/%d", _cardIdx, totalCards() - 1);
+        snprintf(buf, sizeof(buf), uilang::tr(S::AnticCardFmt), _cardIdx, totalCards() - 1);
         c.drawString(buf, ui::W / 2, 227);
     }
 
@@ -2611,21 +2675,21 @@ void openAnticWatchList() {
         openAlertDetail(UiAlert::AnticWatch, singleId);
         return;
     }
-    gAlerts.setup("เฝ้ากราฟคาดการณ์", [](ListScreen& l) {
+    gAlerts.setup(uilang::tr(S::AnticWatchListTitle), [](ListScreen& l) {
         fetchAlerts();
         int c = 0;
         for (const UiAlert& a : gAlertList) {
             if (a.kind != UiAlert::AnticWatch) continue;
             c++;
-            const String title = String("เฝ้า: ") + anticShortName(a.label, a.what);
+            const String title = String(uilang::tr(S::AnticWatchPrefix)) + anticShortName(a.label, a.what);
             const String value = a.sub;
             const uint32_t id = a.id;
             ListScreen::Item& it = l.addSubmenu(title, value, [id]() { openAlertDetail(UiAlert::AnticWatch, id); });
             it.valueColor = ui::OK;
         }
         if (c == 0) {
-            l.add("ยังไม่มีการเฝ้ากราฟ", "", nullptr);
-            l.add("สั่ง AI เช่น \"เฝ้าทองคำ M15\"", "", nullptr);
+            l.add(uilang::tr(S::AnticNoWatch), "", nullptr);
+            l.add(uilang::tr(S::AnticWatchHint), "", nullptr);
         }
     });
     gAlerts.onTick = rebuildOnChange;
@@ -2633,7 +2697,7 @@ void openAnticWatchList() {
 }
 
 void openPriceAlertsList() {
-    gAlerts.setup("แจ้งเตือนราคา & สัญญาณ", [](ListScreen& l) {
+    gAlerts.setup(uilang::tr(S::PriceAlertListTitle), [](ListScreen& l) {
         fetchAlerts();
         int count = 0;
         for (const UiAlert& a : gAlertList) {
@@ -2643,15 +2707,16 @@ void openPriceAlertsList() {
             if (a.what[0]) {
                 value = a.what;
             } else {
-                value = String(a.above ? "ขึ้นถึง " : "ลงถึง ") + priceTh(a.target);
+                value = String(a.above ? uilang::tr(S::PriceAbovePrefix) : uilang::tr(S::PriceBelowPrefix)) +
+                        priceTh(a.target);
             }
             const uint32_t id = a.id;
             ListScreen::Item& it = l.addSubmenu(a.label, value, [id]() { openAlertDetail(UiAlert::Price, id); });
             it.valueColor = ui::WARN;
         }
         if (count == 0) {
-            l.add("ยังไม่มีการแจ้งเตือนราคา", "", nullptr);
-            l.add("สั่ง AI เช่น \"เตือนถ้าทองเกิน 2700\"", "", nullptr);
+            l.add(uilang::tr(S::NoPriceAlerts), "", nullptr);
+            l.add(uilang::tr(S::PriceAlertHint), "", nullptr);
         }
     });
     gAlerts.onTick = rebuildOnChange;
@@ -2659,7 +2724,7 @@ void openPriceAlertsList() {
 }
 
 void openRemindersList() {
-    gAlerts.setup("เตือนความจำ & ตัวจับเวลา", [](ListScreen& l) {
+    gAlerts.setup(uilang::tr(S::RemindersListTitle), [](ListScreen& l) {
         fetchAlerts();
         int count = 0;
         for (const UiAlert& a : gAlertList) {
@@ -2668,7 +2733,7 @@ void openRemindersList() {
             String value;
             String title = a.label;
             if (a.kind == UiAlert::Timer) {
-                if (!title.length()) title = "ตัวจับเวลา";
+                if (!title.length()) title = uilang::tr(S::TimerTitle);
                 value = leftTh(a.due);
             } else {
                 value = dayTh(a.due) + " " + clockTh(a.due);
@@ -2679,8 +2744,8 @@ void openRemindersList() {
             it.valueColor = (k == UiAlert::Timer) ? ui::OK : ui::ACCENT;
         }
         if (count == 0) {
-            l.add("ยังไม่มีรายการเตือน", "", nullptr);
-            l.add("สั่ง AI เช่น \"เตือน 7 โมง\" หรือ \"จับเวลา 5 นาที\"", "", nullptr);
+            l.add(uilang::tr(S::NoReminders), "", nullptr);
+            l.add(uilang::tr(S::ReminderHint), "", nullptr);
         }
     });
     gAlerts.onTick = rebuildOnChange;
@@ -2688,7 +2753,7 @@ void openRemindersList() {
 }
 
 void openAlertMinute(uint32_t id, int hour) {
-    gSubPicker.setup("นาที", [id, hour](ListScreen& l) {
+    gSubPicker.setup(uilang::tr(S::MinuteLabel), [id, hour](ListScreen& l) {
         const UiAlert* a = findAlert(UiAlert::Reminder, id);
         struct tm d{};
         const time_t due = a ? (time_t)a->due : 0;
@@ -2723,62 +2788,64 @@ void openAlerts() {
 
 namespace {
 void openAlertDetail(UiAlert::Kind kind, uint32_t id) {
-    const char* title = kind == UiAlert::AnticWatch
-                            ? "เฝ้ากราฟคาดการณ์"
-                            : (kind == UiAlert::Price ? "แจ้งเตือนราคา" : (kind == UiAlert::Timer ? "ตัวจับเวลา" : "เตือนความจำ"));
+    const char* title = kind == UiAlert::AnticWatch ? uilang::tr(S::AnticWatchListTitle)
+                        : kind == UiAlert::Price    ? uilang::tr(S::AlertPriceTitle)
+                        : kind == UiAlert::Timer    ? uilang::tr(S::TimerTitle)
+                                                    : uilang::tr(S::ReminderTitle);
     gAlertDetail.setup(title, [kind, id](ListScreen& l) {
         fetchAlerts();
         const UiAlert* a = findAlert(kind, id);
         if (!a) {
-            l.add("รายการนี้ไม่มีแล้ว", "ลบไปแล้ว / ครบเวลาแล้ว", nullptr);
+            l.add(uilang::tr(S::AlertGone), uilang::tr(S::AlertGoneSub), nullptr);
             return;
         }
         if (kind == UiAlert::AnticWatch) {
-            l.add("สินทรัพย์", anticShortName(a->label, a->what), nullptr).valueColor = ui::ACCENT;
-            l.add("สัญลักษณ์", a->what, nullptr);
-            l.add("สถานะ", "กำลังเฝ้ากราฟ (Active)", nullptr).valueColor = ui::OK;
-            l.add("การตรวจจับ", a->sub, nullptr);
-            l.add("ประเมินล่าสุด", a->due ? pastDayClockTh(a->due) : String("รอแท่งปิดถัดไป"), nullptr);
+            l.add(uilang::tr(S::AssetLabel), anticShortName(a->label, a->what), nullptr).valueColor = ui::ACCENT;
+            l.add(uilang::tr(S::SymbolLabel), a->what, nullptr);
+            l.add(uilang::tr(S::StatusLabel), uilang::tr(S::WatchActiveStatus), nullptr).valueColor = ui::OK;
+            l.add(uilang::tr(S::DetectionLabel), a->sub, nullptr);
+            l.add(uilang::tr(S::LastEvalLabel), a->due ? pastDayClockTh(a->due) : String(uilang::tr(S::WaitNextBar)), nullptr);
 
-            refreshAnticViews();  // (rebuilt on every alerts change: each wake)
+            refreshAnticViews();
             for (const UiAnticView& v : gAnticViews) {
                 if (!strcmp(v.symbol, a->what) || (a->label[0] && strstr(v.name, a->label))) {
                     String sigText = String(anticBiasTh(v.bias));
                     if (v.confidence > 0) sigText += " (" + String((unsigned)v.confidence) + "%)";
                     sigText += " @ " + priceTh(v.price);
                     uint16_t sigCol = v.bias > 0 ? ui::OK : (v.bias < 0 ? ui::ERR : ui::DIM);
-                    l.add("สัญญาณล่าสุด", sigText, nullptr).valueColor = sigCol;
+                    l.add(uilang::tr(S::LastSignalLabel), sigText, nullptr).valueColor = sigCol;
                     uint16_t stCol = ui::DIM;
-                    l.add("ผลสัญญาณล่าสุด", anticStatusShort(v, stCol), nullptr).valueColor = stCol;
+                    l.add(uilang::tr(S::LastResultLabel), anticStatusShort(v, stCol), nullptr).valueColor = stCol;
                     break;
                 }
             }
 
             const String sym = a->what;
-            l.add("หยุดเฝ้าสินทรัพย์นี้", "ลบ", [kind, id, sym]() {
-                gConfirm.ask("หยุดเฝ้ากราฟ", "หยุดเฝ้าสินทรัพย์นี้?", "หยุดเฝ้า", [kind, id, sym]() {
-                    UiAlertEdit e;
-                    e.op = UiAlertEdit::Remove;
-                    e.kind = kind;
-                    e.id = id;
-                    snprintf(e.label, sizeof(e.label), "%s", sym.c_str());
-                    sendAlertEdit(e);
-                    gUi.pop();
-                });
+            l.add(uilang::tr(S::AnticStopWatch), uilang::tr(S::Delete), [kind, id, sym]() {
+                gConfirm.ask(uilang::tr(S::AnticStopWatchTitle), uilang::tr(S::AnticStopWatchConfirm),
+                             uilang::tr(S::AnticStopWatchBtn), [kind, id, sym]() {
+                                 UiAlertEdit e;
+                                 e.op = UiAlertEdit::Remove;
+                                 e.kind = kind;
+                                 e.id = id;
+                                 snprintf(e.label, sizeof(e.label), "%s", sym.c_str());
+                                 sendAlertEdit(e);
+                                 gUi.pop();
+                             });
             }).valueColor = ui::ERR;
             return;
         }
-        if (kind == UiAlert::Price && a->what[0]) {  // T143: an indicator condition
+        if (kind == UiAlert::Price && a->what[0]) {
             l.add(a->label, "", nullptr);
-            l.add("เงื่อนไข", a->what, nullptr).valueColor = ui::WARN;
-            if (a->editable) {  // RSI: the level
-                l.addSubmenu("ระดับ RSI", String((int)lround(a->target)), [id]() {
+            l.add(uilang::tr(S::ConditionLabel), a->what, nullptr).valueColor = ui::WARN;
+            if (a->editable) {
+                l.addSubmenu(uilang::tr(S::RsiLevelLabel), String((int)lround(a->target)), [id]() {
                     const UiAlert* a = findAlert(UiAlert::Price, id);
                     if (!a) return;
                     static char initial[8];
                     snprintf(initial, sizeof(initial), "%d", (int)lround(a->target));
                     KeyboardScreen::Options o;
-                    o.title = "ระดับ RSI (1-99)";
+                    o.title = "RSI (1-99)";
                     o.initial = initial;
                     o.maxBytes = 2;
                     o.asciiOnly = true;
@@ -2794,16 +2861,16 @@ void openAlertDetail(UiAlert::Kind kind, uint32_t id) {
                     });
                 }).valueColor = ui::WARN;
             }
-            l.add("ตรวจ", "ทุก 2 นาที เมื่อแท่งปิด", nullptr);
+            l.add(uilang::tr(S::PriceCheckLabel), uilang::tr(S::CheckEvery2mBar), nullptr);
         } else if (kind == UiAlert::Price) {
             l.add(a->label, "", nullptr);
-            l.addSubmenu(a->above ? "แจ้งเมื่อขึ้นถึง" : "แจ้งเมื่อลงถึง", priceTh(a->target), [id]() {
+            l.addSubmenu(a->above ? uilang::tr(S::NotifyAbove) : uilang::tr(S::NotifyBelow), priceTh(a->target), [id]() {
                 const UiAlert* a = findAlert(UiAlert::Price, id);
                 if (!a) return;
                 static char initial[24];
                 snprintf(initial, sizeof(initial), "%.6g", a->target);
                 KeyboardScreen::Options o;
-                o.title = "ราคาที่ตั้งเตือน";
+                o.title = uilang::tr(S::PriceTargetPrompt);
                 o.initial = initial;
                 o.maxBytes = 16;
                 o.asciiOnly = true;
@@ -2820,19 +2887,19 @@ void openAlertDetail(UiAlert::Kind kind, uint32_t id) {
                     sendAlertEdit(e);
                 });
             }).valueColor = ui::WARN;
-            l.add("ตรวจราคา", "ทุก 2 นาที", nullptr);
+            l.add(uilang::tr(S::PriceCheckLabel), uilang::tr(S::Every2Min), nullptr);
         } else if (kind == UiAlert::Timer) {
-            l.add(a->label[0] ? a->label : "ตัวจับเวลา", "", nullptr);
-            l.add("ดังเมื่อ", clockTh(a->due), nullptr);
-            l.add("เหลือเวลา", leftTh(a->due), nullptr).valueColor = ui::OK;
+            l.add(a->label[0] ? a->label : uilang::tr(S::TimerTitle), "", nullptr);
+            l.add(uilang::tr(S::RingsAt), clockTh(a->due), nullptr);
+            l.add(uilang::tr(S::TimeLeft), leftTh(a->due), nullptr).valueColor = ui::OK;
         } else {
-            l.addSubmenu("ข้อความ", a->label, [id]() {
+            l.addSubmenu(uilang::tr(S::MessageLabel), a->label, [id]() {
                 const UiAlert* a = findAlert(UiAlert::Reminder, id);
                 if (!a) return;
                 static char initial[96];
                 snprintf(initial, sizeof(initial), "%s", a->label);
                 KeyboardScreen::Options o;
-                o.title = "ข้อความแจ้งเตือน";
+                o.title = uilang::tr(S::MessagePrompt);
                 o.initial = initial;
                 o.maxBytes = 90;
                 gKeyboard.open(o, [id](const String& t) {
@@ -2846,13 +2913,13 @@ void openAlertDetail(UiAlert::Kind kind, uint32_t id) {
                     sendAlertEdit(e);
                 });
             });
-            l.addSubmenu("วัน", dayTh(a->due), [id]() {
-                gPicker.setup("เลือกวัน", [id](ListScreen& l) {
+            l.addSubmenu(uilang::tr(S::DayLabel), dayTh(a->due), [id]() {
+                gPicker.setup(uilang::tr(S::PickDayTitle), [id](ListScreen& l) {
                     const UiAlert* a = findAlert(UiAlert::Reminder, id);
                     if (!a) return;
                     for (int d = 0; d < 14; d++) {
                         const uint32_t t = withDayAndTime(a->due, d, -1, -1);
-                        if (t <= (uint32_t)time(nullptr)) continue;  // today, but that time is gone
+                        if (t <= (uint32_t)time(nullptr)) continue;
                         ListScreen::Item& it = l.add(dayTh(t), clockTh(t), [id, t]() {
                             const UiAlert* a = findAlert(UiAlert::Reminder, id);
                             UiAlertEdit e;
@@ -2868,23 +2935,23 @@ void openAlertDetail(UiAlert::Kind kind, uint32_t id) {
                 });
                 gUi.push(&gPicker);
             });
-            l.addSubmenu("เวลา", clockTh(a->due), [id]() {
-                gPicker.setup("ชั่วโมง", [id](ListScreen& l) {
+            l.addSubmenu(uilang::tr(S::TimeLabel), clockTh(a->due), [id]() {
+                gPicker.setup(uilang::tr(S::HourLabel), [id](ListScreen& l) {
                     const UiAlert* a = findAlert(UiAlert::Reminder, id);
                     struct tm d{};
                     const time_t due = a ? (time_t)a->due : 0;
                     localtime_r(&due, &d);
                     for (int h = 0; h < 24; h++) {
                         char buf[12];
-                        snprintf(buf, sizeof(buf), "%02d น.", h);
+                        snprintf(buf, sizeof(buf), "%02d:00", h);
                         l.addSubmenu(buf, "", [id, h]() { openAlertMinute(id, h); }).checked = h == d.tm_hour;
                     }
                     l.reveal(d.tm_hour);
                 });
                 gUi.push(&gPicker);
             });
-            l.addSubmenu("ทำซ้ำ", repeatTh(a->repeat), [id]() {
-                gPicker.setup("ทำซ้ำ", [id](ListScreen& l) {
+            l.addSubmenu(uilang::tr(S::RepeatLabel), repeatTh(a->repeat), [id]() {
+                gPicker.setup(uilang::tr(S::RepeatLabel), [id](ListScreen& l) {
                     const UiAlert* a = findAlert(UiAlert::Reminder, id);
                     for (uint8_t r = 0; r < 4; r++) {
                         ListScreen::Item& it = l.add(repeatTh(r), "", [id, r]() {
@@ -2901,15 +2968,19 @@ void openAlertDetail(UiAlert::Kind kind, uint32_t id) {
                 gUi.push(&gPicker);
             });
         }
-        l.add("ลบการแจ้งเตือนนี้", "ลบ", [kind, id]() {
-            gConfirm.ask("ลบการแจ้งเตือน", "ลบรายการนี้? ย้อนกลับไม่ได้", "ลบ", [kind, id]() {
-                UiAlertEdit e;
-                e.op = UiAlertEdit::Remove;
-                e.kind = kind;
-                e.id = id;
-                sendAlertEdit(e);
-                gUi.pop();  // back to the list
-            });
+        l.add(uilang::tr(S::Delete), "", [kind, id]() {
+            gConfirm.ask(uilang::tr(S::Delete),
+                         uilang::pick("ลบรายการนี้? ย้อนกลับไม่ได้", "Delete this item? Cannot be undone",
+                                      "删除此项？无法恢复", "Xóa mục này? Không thể hoàn tác",
+                                      "Hapus item ini? Tidak bisa dibatalkan"),
+                         uilang::tr(S::Delete), [kind, id]() {
+                             UiAlertEdit e;
+                             e.op = UiAlertEdit::Remove;
+                             e.kind = kind;
+                             e.id = id;
+                             sendAlertEdit(e);
+                             gUi.pop();
+                         });
         }).valueColor = ui::ERR;
     });
     gAlertDetail.onTick = rebuildOnChange;
@@ -2950,6 +3021,8 @@ bool openPage(const char* page) {
     else if (!strcmp(page, "voice")) openVoices();
     else if (!strcmp(page, "info")) gUi.push(&gInfo);
     else if (!strcmp(page, "language")) openLanguageScreen(0);  // T238
+    else if (!strcmp(page, "uilang") || !strcmp(page, "uilanguage")) openUiLanguage();
+    else if (!strcmp(page, "ailang")) openLanguage();
     else if (!strcmp(page, "interpreter")) openLanguageScreen(1);
     else if (!strcmp(page, "lesson")) openLanguageScreen(2);
     else if (!strcmp(page, "meeting")) openLanguageScreen(3);
@@ -2959,11 +3032,11 @@ bool openPage(const char* page) {
         openMenu();
         const SettingsData d = gSettings.get();
         if (!strcmp(page, "agent")) {
-            editText("ชื่อผู้ช่วย", d.agentName, 45, false, false, [](SettingsData& x, const String& t) {
+            editText(uilang::tr(S::AgentNameTitle), d.agentName, 45, false, false, [](SettingsData& x, const String& t) {
                 if (t.length()) strncpy(x.agentName, t.c_str(), sizeof(x.agentName) - 1);
             });
         } else if (!strcmp(page, "user")) {
-            editText("ชื่อของคุณ", d.userName, 45, false, false, [](SettingsData& x, const String& t) {
+            editText(uilang::tr(S::UserNameTitle), d.userName, 45, false, false, [](SettingsData& x, const String& t) {
                 strncpy(x.userName, t.c_str(), sizeof(x.userName) - 1);
             });
         } else {
