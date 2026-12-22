@@ -3175,5 +3175,40 @@ TEST(five_language_uilang_and_catalogs) {
     CHECK(emotioncue::find("cảm ơn bạn rất nhiều", e) && e == Emotion::Happy);
     CHECK(emotioncue::find("terima kasih banyak", e) && e == Emotion::Happy);
 
+    // 5. Printf format strings: verify exact specifiers & live snprintf formatting in all 5 languages
+    //    (prevents %s vs int Load access fault crashes such as MusicTrackFmt / HumidityFmt / NavLeftKmFmt)
+    auto fmtSpecSig = [](const char* s) {
+        std::string sig;
+        for (const char* p = s; *p; ++p) {
+            if (*p != '%') continue;
+            ++p;
+            if (*p == '%') continue;  // escaped %%
+            while (*p && strchr("-+ #0123456789.*hlzt", *p)) ++p;
+            if (*p && strchr("diuoxXfFeEgGaAcs", *p)) {
+                sig.push_back(*p);
+            }
+        }
+        return sig;
+    };
+    for (uint8_t li = 0; li < (uint8_t)Lang::Count; li++) {
+        const Lang l = (Lang)li;
+        CHECK(fmtSpecSig(uilang::tr(uilang::S::HumidityFmt, l)) == "d");
+        CHECK(fmtSpecSig(uilang::tr(uilang::S::MusicTrackFmt, l)) == "dd");
+        CHECK(fmtSpecSig(uilang::tr(uilang::S::NavLeftKmFmt, l)) == "f");
+        CHECK(fmtSpecSig(uilang::tr(uilang::S::PageOf, l)) == "dd");
+        CHECK(fmtSpecSig(uilang::tr(uilang::S::AnticCardFmt, l)) == "dd");
+        CHECK(fmtSpecSig(uilang::tr(uilang::S::RadioOpenErrFmt, l)) == "s");
+        CHECK(fmtSpecSig(uilang::tr(uilang::S::OtaDownloadingFmt, l)) == "d");
+        CHECK(fmtSpecSig(uilang::tr(uilang::S::InfoVersionFmt, l)) == "sss");
+        CHECK(fmtSpecSig(uilang::tr(uilang::S::InfoSessionFmt, l)) == "su");
+        CHECK(fmtSpecSig(uilang::tr(uilang::S::InfoMemSummaryFmt, l)) == "uuuu");
+        CHECK(fmtSpecSig(uilang::tr(uilang::S::InfoBatUptimeFmt, l)) == "du");
+        CHECK(fmtSpecSig(uilang::tr(uilang::S::InfoUsbUptimeFmt, l)) == "u");
+        char out[128];
+        CHECK(snprintf(out, sizeof(out), uilang::tr(uilang::S::HumidityFmt, l), 68) > 0 && strstr(out, "68") != nullptr);
+        CHECK(snprintf(out, sizeof(out), uilang::tr(uilang::S::MusicTrackFmt, l), 1, 21) > 0 && strstr(out, "1/21") != nullptr);
+        CHECK(snprintf(out, sizeof(out), uilang::tr(uilang::S::NavLeftKmFmt, l), 3.5) > 0 && strstr(out, "3.5") != nullptr);
+    }
+
     uilang::set(saved);
 }

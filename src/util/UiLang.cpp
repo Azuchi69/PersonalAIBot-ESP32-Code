@@ -141,7 +141,7 @@ const char* const kStr[(size_t)S::Count][kN] = {
     // Weather & Clock
     {"สภาพอากาศ %s • กำลังซิงค์...", "Weather %s • Syncing...", "天气 %s • 同步中...", "Thời tiết %s • Đang tải...", "Cuaca %s • Sinkron..."},
     {"ตำแหน่งปัจจุบัน", "Current location", "当前位置", "Vị trí hiện tại", "Lokasi saat ini"},
-    {"%s • ชื้น %d%%", "%s • Hum %d%%", "%s • 湿度 %d%%", "%s • Ẩm %d%%", "%s • Lembap %d%%"},
+    {"ชื้น %d%%", "Hum %d%%", "湿度 %d%%", "Ẩm %d%%", "Lembap %d%%"},
     {"สภาพอากาศ", "Weather", "天气", "Thời tiết", "Cuaca"},
     {"ดิจิทัล + สภาพอากาศ", "Digital + Weather", "数字 + 天气", "Số + Thời tiết", "Digital + Cuaca"},
     {"สมาร์ทวอช วงแหวน", "Smartwatch Ring", "手表圆环", "Vòng đồng hồ", "Cincin Jam"},
@@ -395,7 +395,7 @@ const char* const kStr[(size_t)S::Count][kN] = {
     {"ยังไม่มีเพลงใน SD card", "No songs on SD card", "SD卡暂无歌曲", "Chưa có nhạc trên thẻ SD", "Belum ada lagu di SD card"},
     {"ไม่มี SD card", "No SD card", "无SD卡", "Không có thẻ SD", "Tidak ada kartu SD"},
     {"ยังไม่ได้เลือกสถานี", "No station selected", "未选择电台", "Chưa chọn đài", "Belum pilih stasiun"},
-    {"%s%sเพลง %d/%d", "%s%sTrack %d/%d", "%s%s第 %d/%d 首", "%s%sBài %d/%d", "%s%sLagu %d/%d"},
+    {"เพลง %d/%d", "Track %d/%d", "第 %d/%d 首", "Bài %d/%d", "Lagu %d/%d"},
     {"ปิด", "Off", "关闭", "Tắt", "Mati"},
     {"แตะตรงนี้เพื่อสั่ง AI", "Tap here to talk to AI", "点击此处与AI对话", "Chạm đây để gọi AI", "Ketuk sini untuk bicara AI"},
     {"ปัดขึ้นดูรายการ", "Swipe up for list", "上滑查看列表", "Vuốt lên xem danh sách", "Geser atas untuk daftar"},
@@ -561,7 +561,7 @@ const char* const kStr[(size_t)S::Count][kN] = {
     {"พูดว่า \"นำทางไป ...\"", "Say \"Navigate to ...\"", "说“导航到...”", "Nói \"Dẫn đường đến...\"", "Ucap \"Navigasi ke...\""},
     {"หรือเริ่มใน Google Maps บนมือถือ", "Or start Google Maps on phone", "或在手机打开Google地图", "Hoặc mở Google Maps trên ĐT", "Atau buka Google Maps di HP"},
     {"ถึง ", "ETA ", "预计 ", "Đến ", "Tiba "},
-    {"%sอีก %.1f กม.", "%s%.1f km left", "%s剩余 %.1f 公里", "%scòn %.1f km", "%ssisa %.1f km"},
+    {"อีก %.1f กม.", "%.1f km left", "剩余 %.1f 公里", "còn %.1f km", "sisa %.1f km"},
     {"แม่นยำ", "Good", "精准", "Chính xác", "Akurat"},
     {"สัญญาณอ่อน", "Weak", "信号弱", "Tín hiệu yếu", "Sinyal lemah"},
 
