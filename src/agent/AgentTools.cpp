@@ -475,13 +475,11 @@ void AgentTools::addDeclarations(JsonArray tools, ToolBehavior b, bool googleSea
     box(d, b, "control_led", "Set the RGB LED ('auto' = status colors).", led, 1);
     declare(d, b, "go_to_sleep", "Stop listening and sleep after this reply (user said goodbye / good night).");
     static const Param radio[] = {
-        {"station", "STRING", "Number, name or genre the user asked for. Omit = the last station played.", false, nullptr},
         {"music", "STRING", "SD-card songs: song/artist words, 'next' (change song), 'prev', 'random' or '*'.", false,
          nullptr},
     };
-    declare(d, b, "play_radio", "Play a radio-list station (in your instructions) or SD-card songs. Name it, then stay quiet.",
-            radio, 2);
-    declare(d, b, "stop_radio", "Turn the radio off (and close its screen).");
+    declare(d, b, "play_radio", "Play MP3 songs from the SD card. Name the song, then stay quiet.", radio, 1);
+    declare(d, b, "stop_radio", "Stop the music (and close the player).");
     declare(d, b, "mute_microphone",
             "Mic OFF after this reply. Only the screen mic button turns it back on: tell the user.");
     // T212: Gemini 3.5 Live Translate / Transcribe Live - sessions of their own in place of yours, both in the toolbox
@@ -572,12 +570,9 @@ void AgentTools::addDeclarations(JsonArray tools, ToolBehavior b, bool googleSea
         {"location_en", "STRING", "The same place in English (fallback for the geocoder), e.g. 'Ubon Ratchathani'.", false, nullptr},
     };
     declare(d, b, "get_weather",
-            "Current weather, PM2.5 air quality and 5-day forecast for a place in Thailand (or anywhere). "
-            "Shows a weather card on the screen. ALWAYS use this for weather / rain / heat / PM2.5 questions.",
+            "Current weather and 5-day forecast for a place in Thailand (or anywhere). "
+            "Shows a weather card on the screen. ALWAYS use this for weather / rain / heat questions.",
             weather, 2);
-    declare(d, b, "get_oil_price",
-            "Today's Thai retail fuel prices (Bangchak: diesel, gasohol 91/95/E20/E85, premium) incl. announced "
-            "changes for tomorrow. Shows a price table on the screen. Use for น้ำมัน / ราคาน้ำมัน questions.");
     static const Param quote[] = {
         {"symbols", "STRING",
          "1-6 comma-separated TradingView symbols, e.g. 'SET:PTT', 'SET:SET' (Thai index), 'NASDAQ:AAPL', "
@@ -638,20 +633,6 @@ void AgentTools::addDeclarations(JsonArray tools, ToolBehavior b, bool googleSea
     declare(d, b, "notes",
             "Personal notebook on the device: save longer notes (recipes, lists, ideas) and read them back. "
             "Facts about the user go to save_memory instead.", notes, 5);
-
-    // ---- Water (ThaiWater, T100): optional like the finance pack ----
-    if (_water) {
-        group("water level, rain and storms (ThaiWater)");
-        static const char* const kWaterActions[] = {"level", "rain", "storm", nullptr};
-        static const Param water[] = {
-            {"action", "STRING", nullptr, true, kWaterActions},
-            {"province", "STRING", "Omit = top 8 provinces nationwide.", false, nullptr},
-            {"place", "STRING", "Optional river/district/station.", false, nullptr},
-            {"days", "INTEGER", "rain: 1, 3, 5 or 7.", false, nullptr},
-        };
-        declare(d, b, "water", "Measured river level (graph), rain, storms in Thailand from ThaiWater, shown as a chart.",
-                water, 4);
-    }
 
     // ---- Finance pack ----
     if (_finance) {
@@ -880,6 +861,7 @@ bool AgentTools::showPaymentQr(JsonObjectConst a, JsonObject r, const char*& e) 
     if (!payqr::show((uint32_t)v)) return (e = "no payment QR saved yet (console: payqr <QR text>)"), false;
     r["shown"] = true;
     r["amount_lak"] = (uint32_t)v;
+    if (v > 0 && !payqr::locked()) r["note"] = "The QR does not contain the amount: tell the payer to type it in.";
     return true;
 }
 
@@ -1227,7 +1209,7 @@ bool AgentTools::playRadio(JsonObjectConst a, JsonObject r, const char*& e) {
         if (const char* err = _device.playMusic(a["music"] | "", r)) return (e = err), false;
         return true;
     }
-    if (const char* err = _device.playRadio(a["station"] | "", r)) return (e = err), false;
+    if (const char* err = _device.playMusic("*", r)) return (e = err), false;
     return true;
 }
 

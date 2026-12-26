@@ -248,21 +248,7 @@ void runWeather(JsonObjectConst args, JsonDocument& out, CardData& card) {
     w.code = cur["weather_code"] | 0;
     w.isDay = (cur["is_day"] | 1) != 0;
 
-    // PM2.5 (separate API; the card still works without it)
-    snprintf(url, sizeof(url),
-             "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=%.4f&longitude=%.4f&current=pm2_5,us_aqi_pm2_5"
-             "&timezone=Asia%%2FBangkok",
-             lat, lon);
-    String aq;
-    if (httpGet(url, aq) == 200) {
-        JsonDocument a(JsonPsramAllocator::instance());
-        if (!deserializeJson(a, aq)) {
-            const float pm = a["current"]["pm2_5"] | -1.0f;
-            w.pm25 = pm < 0 ? -1 : (int16_t)lroundf(pm);
-            // us_aqi is the worst of all pollutants (often a modelled ozone peak: 201 while PM2.5 is 25 ug/m3)
-            w.aqi = a["current"]["us_aqi_pm2_5"] | -1;
-        }
-    }
+    w.pm25 = -1;  // air quality removed
 
     static const char* const kDay[] = {"อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."};
     JsonArrayConst times = daily["time"];
@@ -1066,7 +1052,6 @@ void WebTools::loop() {
         resetCard(card);
         const JsonObjectConst a = args.as<JsonObjectConst>();
         if (!strcmp(j.name, "get_weather")) runWeather(a, out, card);
-        else if (!strcmp(j.name, "get_oil_price")) runOil(out, card);
         else if (!strcmp(j.name, "get_market_quote")) runQuote(a, out, card);
         else if (!strcmp(j.name, "convert_currency")) runFx(a, out, card);
         else if (!strcmp(j.name, "get_news")) runNews(a, out, card);
@@ -1086,7 +1071,6 @@ void WebTools::loop() {
         else if (!strcmp(j.name, "market_signals")) runMarketSignals(a, out, card);  // T211
         else if (!strcmp(j.name, "notes")) runNotes(env, a, out, card);
         else if (!strcmp(j.name, "price_alert")) runPriceAlert(env, a, out, card);
-        else if (!strcmp(j.name, "water")) runWater(a, out, card);
         else if (!strcmp(j.name, "market_anticipation")) runMarketAnticipation(env, a, out, card);
         else if (!strcmp(j.name, "smart_home")) smarthome::run(a, out);  // T254: no card
         else if (!strcmp(j.name, "_hang")) {  // T204 test only (console: tool _hang {"seconds":400}): a job that never yields

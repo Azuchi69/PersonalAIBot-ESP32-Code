@@ -503,12 +503,9 @@ void AgentController::buildSystemPrompt(PsString& p) {
         p += langShort;
         p += " (never guess numbers if a tool fails). ";
     }
-    p += "Live data tools: weather/PM2.5=get_weather, Thai fuel=get_oil_price, stocks/gold/crypto/FX/oil=get_market_quote, "
+    p += "Live data tools: weather=get_weather, stocks/gold/crypto/FX/oil=get_market_quote, "
          "FX=convert_currency, news=get_news, math=calculate (always use for math), units=convert_units, "
          "world time=get_world_time, encyclopedia=search_knowledge, notes=notes. ";
-    if (_cfg.waterTools) {
-        p += "ThaiWater measured data: flood/river level=water level, rainfall=water rain (days 1/3/5/7), storm=water storm. ";
-    }
     if (_cfg.financeTools) {
         p += "Finance: overview=market_overview, technicals=market_analysis, candles/S&R/trend/compare=market_chart, "
              "SMC/OB/FVG/BOS/CHoCH=market_chart view smc, strategy signals=market_chart view signals, "
@@ -534,29 +531,6 @@ void AgentController::buildSystemPrompt(PsString& p) {
         p += "Connected hardware (tool `device`): ";
         p += devices.c_str();
         p += " • switch=on/off, dimmer=0-100, input/analog=read only.\n";
-    }
-    if (gStations.count()) {
-        String list;
-        gStations.describe(list);
-        p += "Radio stations: ";
-        p += list.c_str();
-        RadioStation last;
-        const int li = gStations.lastIndex();
-        if (li >= 0 && gStations.get((size_t)li, last)) {
-            p += " • Last station: ";
-            p += String(li + 1).c_str();
-            p += " ";
-            p += last.name;
-            p += " (omit station to resume)";
-        }
-        char playing[64] = "";
-        if (gRadio.active() && !gRadio.isFile()) gRadio.info(playing, sizeof(playing), nullptr, 0);
-        if (playing[0]) {
-            p += " • Now playing radio: ";
-            p += playing;
-            p += " (call play_radio only if explicitly asked)";
-        }
-        p += "\n";
     }
     if (gMusic.count()) {
         char song[64] = "";
