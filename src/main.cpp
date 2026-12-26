@@ -1244,7 +1244,17 @@ static void uiTask(void*) {
         // its displayed content actually changes (1/s for second/colon themes, 1/min for static themes).
         static uint32_t lastFrame = 0, frameMs = 0, lastClockSig = 0;
         static bool wasClockFace = false;
-        const bool clockFace = agent.powerSave() && gUi.atRoot();
+        // the payment QR wakes the screen at full brightness, also while the assistant sleeps
+        const bool qr = payqr::active();
+        static bool wasQr = false;
+        if (qr != wasQr) {
+            wasQr = qr;
+            if (qr && gUi.panelSleeping()) gUi.setPanelSleep(false);
+            const SettingsData s = gSettings.get();
+            gUi.setBrightness(qr ? 100 : (agent.powerSave() ? s.dimBrightness : s.brightness));
+            wasClockFace = false;
+        }
+        const bool clockFace = agent.powerSave() && gUi.atRoot() && !qr;
         const bool wantPanelSleep = clockFace && gSettings.get().dimBrightness == 0;
         if (wantPanelSleep) {
             if (!gUi.panelSleeping()) gUi.setPanelSleep(true);
