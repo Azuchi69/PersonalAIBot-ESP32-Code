@@ -20,6 +20,7 @@
 #include "../util/UiLang.h"
 #include "../util/Utf8.h"
 #include "AaIcon.h"
+#include "../util/PayQr.h"
 #if !defined(LCD_SQUARE_PANEL)
 #include "AvatarFrames.h"
 #endif
@@ -360,6 +361,10 @@ void FaceScreen::setExpression(Emotion e, uint32_t holdMs) {
 
 void FaceScreen::onTouch(const TouchEvent& e) {
     _lastActive = millis();
+    if (payqr::active()) {  // a tap closes the payment QR and does nothing else
+        if (e.type == TouchEvent::Tap) payqr::hide();
+        return;
+    }
 #if defined(LCD_SQUARE_PANEL)
     // Power save (dim clock face): any tap wakes the screen immediately — do not mute the mic via onMic or wait for
     // a second tap via cornersVisible().
@@ -1281,6 +1286,22 @@ void FaceScreen::draw(LGFX_Sprite& c) {
         uint32_t t0;
         ~ProfDraw() { faceProf(3, micros() - t0); }
     } profDraw{micros()};
+    if (payqr::active()) {
+        c.fillScreen((uint16_t)0xFFFF);
+        c.qrcode(payqr::text().c_str(), (ui::W - 200) / 2, 8, 200, 6);
+        char label[32] = "SCAN TO PAY";
+        if (payqr::amountLak()) snprintf(label, sizeof(label), "%lu LAK", (unsigned long)payqr::amountLak());
+        c.setFont(&fonts::Font4);
+        c.setTextDatum(textdatum_t::middle_center);
+        c.setTextColor((uint16_t)0x0000);
+        c.drawString(label, ui::W / 2, 224);
+        c.setTextDatum(textdatum_t::top_left);
+        if (!gSettings.get().lcdInvert) {  // "invert colours" is on: negate here so a bank app can read it
+            for (int y = 0; y < ui::H; y++)
+                for (int x = 0; x < ui::W; x++) c.drawPixel(x, y, (uint16_t)~(uint16_t)c.readPixel(x, y));
+        }
+        return;
+    }
     if (_powerSave) {
         _radioShown = false;
         _radioBtnShown = false;
