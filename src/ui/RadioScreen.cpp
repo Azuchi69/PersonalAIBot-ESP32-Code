@@ -56,7 +56,7 @@ void RadioScreen::onEnter() {
     _dragging = _fingerDown = false;
     _pressed = kNone;
     _nextSettings = millis();  // due now (0 read as weeks ahead once the uptime passed 24.8 days)
-    if (gRadio.active()) _music = gRadio.isFile();  // the tab of what plays (else the one used last)
+    _music = true;  // internet radio removed: songs only  // the tab of what plays (else the one used last)
     tick(millis(), 0);
     scrollTo(_current);
 #if defined(LCD_SQUARE_PANEL)
@@ -70,7 +70,7 @@ void RadioScreen::onEnter() {
 int RadioScreen::count() const { return (int)(_music ? gMusic.count() : gStations.count()); }
 
 void RadioScreen::setMusic(bool on) {
-    if (on == _music) return;
+    if (!on || on == _music) return;
     _music = on;
     if (on && !gMusic.playing()) gMusic.scan();  // songs copied to the card since: in the list now
     _current = on ? gMusic.current() : gStations.lastIndex();
@@ -337,7 +337,7 @@ void RadioScreen::draw(LGFX_Sprite& c) {
     c.fillRect(0, 0, ui::W, kHeaderH, ui::PANEL);
     c.drawWideLine(22, 8, 13, 15, 2.5f, ui::TEXT);
     c.drawWideLine(13, 15, 22, 22, 2.5f, ui::TEXT);
-    for (int t = 0; t < 2; t++) {  // [วิทยุ|MP3]: the source the list below shows
+    for (int t = 1; t < 2; t++) {  // [วิทยุ|MP3]: the source the list below shows
         const bool on = (t == 1) == _music;
         const int x = kTabX + t * (kTabW + kTabGap);
         const int hit = t ? kTabMusic : kTabRadio;
