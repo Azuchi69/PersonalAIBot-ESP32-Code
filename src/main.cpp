@@ -27,6 +27,7 @@
 
 #include <memory>
 
+#include "util/PayQr.h"
 #include "agent/AgentController.h"
 #include "agent/Personas.h"
 #include "app/AppConfig.h"
@@ -2258,6 +2259,18 @@ static void handleConsoleLine(String line) {
         if (rest == "facts") agent.uiClearMemory();
         else if (rest == "history") agent.uiClearHistory();
         else Serial.println("memclear <facts|history>");
+    } else if (cmd == "payqr") {  // payqr <QR text> | show [amount] | clear
+        rest.trim();
+        if (rest.startsWith("show")) {
+            const long a = rest.substring(4).toInt();
+            Serial.println(payqr::show(a > 0 ? (uint32_t)a : 0) ? "payqr: shown" : "payqr: no QR saved");
+        } else if (rest == "clear") {
+            Serial.println(payqr::save("") ? "payqr: cleared" : "payqr: failed");
+        } else if (rest.length()) {
+            Serial.println(payqr::save(rest) ? "payqr: saved" : "payqr: not a valid QR text (copy all of it)");
+        } else {
+            Serial.println(payqr::valid(payqr::saved()) ? "payqr: a QR is saved" : "payqr: nothing saved");
+        }
     } else if (cmd == "bat") {
         printBattery();
     } else if (cmd == "tasks") {  // T230: CPU per FreeRTOS task since the last `tasks` (% of one core), core, priority
