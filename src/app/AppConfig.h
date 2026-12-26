@@ -141,10 +141,10 @@
 #define AGENT_VAD_MIN_LEVEL     0.004f  // RMS 0-1; adaptive threshold never goes below this (v3.1: 0.006)
 #define AGENT_VAD_NOISE_FACTOR  2.5f    // speech = level > noise floor x factor (v3.1: 3.0)
 #define AGENT_VAD_NOISE_RISE_MS 10000   // above the threshold this long without a pause = background, not speech
-#define AGENT_VAD_HANGOVER_MS   1500   // keep streaming this long after the last voiced chunk (Thai pauses)
+#define AGENT_VAD_HANGOVER_MS   2500   // keep streaming this long after the last voiced chunk (Thai pauses)
 #define AGENT_VAD_PREROLL_MS    600     // audio sent from before the detected onset (was 320: clipped words)
 #define AGENT_VAD_ONSET_CHUNKS  2       // voiced 40-ms chunks in a row that open the stream
-#define AGENT_FOLLOWUP_MS       6000    // after a reply, stream the mic this long without waiting for onset
+#define AGENT_FOLLOWUP_MS       4000    // after a reply, stream the mic this long without waiting for onset
 #define AGENT_NO_REPLY_WARN_MS  8000    // log a warning if speech was sent but nothing came back
 #define AGENT_NO_REPLY_SEARCH_MS 25000  // ... when it heard us and may be running Google Search (server side, often 10-20 s)
 #define AGENT_WAKE_CHUNKS       4       // voiced 40-ms chunks needed to wake from sleep
@@ -152,7 +152,7 @@
 
 // Mic AGC: quiet speech (far from the board) is lifted towards a target level before upload.
 #define AGENT_AGC_TARGET        0.08f   // speech RMS aimed for (about -22 dBFS)
-#define AGENT_AGC_MAX_GAIN      8.0f    // at most +18 dB
+#define AGENT_AGC_MAX_GAIN      5.0f    // at most +14 dB
 #define AGENT_MIC_RECORD_MAX_S  8       // "rec" console command: longest diagnostic recording
 
 // ============================================================
