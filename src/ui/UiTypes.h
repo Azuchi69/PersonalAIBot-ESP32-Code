@@ -116,6 +116,7 @@ struct UiLiveState {
     enum Voice : uint8_t { Connecting, Listening, UserTalking, Waiting, Speaking };
     Mode mode = None;
     bool pending = false;       // asked: starts once the assistant's reply is over
+    bool talking = false;       // the interpreter's push-to-talk is on
     Voice voice = Connecting;   // the interpreter: who is talking now
     char from[12] = "th";       // the interpreter: the speaker's language (the other side after a swap)
     char target[12] = "en";     //   ... and the one it says
@@ -130,7 +131,7 @@ struct UiLiveState {
 
 /** T238: what the language screen asks for (done by the agent task). */
 struct UiLiveCmd {
-    enum Op : uint8_t { StartInterpreter, Swap, Stop, StartMeeting };
+    enum Op : uint8_t { StartInterpreter, Swap, Stop, StartMeeting, Talk };
     Op op = Stop;
     char from[12] = "";
     char target[12] = "";

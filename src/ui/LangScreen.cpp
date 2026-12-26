@@ -33,6 +33,7 @@ enum : uint8_t {
     kStartInterp,
     kSwap,
     kStop,
+    kTalk,
     kLessonLang,
     kLessonStart,
     kLessonDrill,
@@ -357,10 +358,11 @@ void LangScreen::act(uint8_t id) {
             cmd.op = UiLiveCmd::StartMeeting;
             host->uiLiveCommand(cmd);
             break;
+        case kTalk:
         case kSwap:
         case kStop:
             if (!host) break;
-            cmd.op = id == kSwap ? UiLiveCmd::Swap : UiLiveCmd::Stop;
+            cmd.op = id == kTalk ? UiLiveCmd::Talk : id == kSwap ? UiLiveCmd::Swap : UiLiveCmd::Stop;
             host->uiLiveCommand(cmd);
             break;
         case kLessonStart:
@@ -916,17 +918,22 @@ void LangScreen::drawInterpreter(LGFX_Sprite& c) {
                          "Bản dịch sẽ hiện ở đây", "Terjemahan tampil di sini"));
     drawStatusLine(c, kTall ? sY + sH + 42 : ui::kTitleH + 143);
     // T247: no touch - the BOOT key does them (one press = swap, two = stop)
-    button(c, kPad, kBtnY, bw, kBtnH,
+    const int w3 = (ui::W - 2 * kPad - 2 * kGap) / 3;  // swap | talk | stop
+    button(c, kPad + w3 + kGap, kBtnY, w3, kBtnH,
+           _st.talking ? uilang::pick("แปลเลย", "Translate", "翻译", "Dịch", "Terjemah")
+                       : uilang::pick("กดพูด", "Talk", "说话", "Nói", "Bicara"),
+           _st.talking ? kStopCol : kGo, kTalk, ui::TEXT, 1);
+    button(c, kPad, kBtnY, w3, kBtnH,
            keyHints ? uilang::pick("กด1 สลับ", "1x Swap", "1按切换", "Bấm1 Đổi", "1x Tukar")
                     : uilang::tr(uilang::S::InterpSwap),
            ui::PANEL_HI, kSwap, ui::TEXT, 3);
 #if defined(BOARD_ZHENGCHEN)  // T259: BOOT held stops it there
-    button(c, kPad + bw + kGap, kBtnY, bw, kBtnH,
+    button(c, kPad + 2 * (w3 + kGap), kBtnY, w3, kBtnH,
            keyHints ? uilang::pick("ค้าง หยุด", "Hold Stop", "长按停止", "Giữ Dừng", "Tahan Stop")
                     : uilang::tr(uilang::S::InterpStop),
            kStopCol, kStop, ui::TEXT, 2);
 #else
-    button(c, kPad + bw + kGap, kBtnY, bw, kBtnH,
+    button(c, kPad + 2 * (w3 + kGap), kBtnY, w3, kBtnH,
            keyHints ? uilang::pick("กด2 หยุด", "2x Stop", "2按停止", "Bấm2 Dừng", "2x Stop")
                     : uilang::tr(uilang::S::InterpStop),
            kStopCol, kStop, ui::TEXT, 2);
