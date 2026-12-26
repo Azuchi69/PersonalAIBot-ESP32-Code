@@ -1288,13 +1288,24 @@ void FaceScreen::draw(LGFX_Sprite& c) {
     } profDraw{micros()};
     if (payqr::active()) {
         c.fillScreen((uint16_t)0xFFFF);
-        c.qrcode(payqr::text().c_str(), (ui::W - 200) / 2, 8, 200, 6);
+        c.qrcode(payqr::text().c_str(), (ui::W - 180) / 2, 4, 180, 6);
         char label[32] = "SCAN TO PAY";
-        if (payqr::amountLak()) snprintf(label, sizeof(label), "%lu LAK", (unsigned long)payqr::amountLak());
+        if (payqr::amountLak()) snprintf(label, sizeof(label), payqr::locked() ? "%lu LAK" : "TYPE %lu LAK", (unsigned long)payqr::amountLak());
         c.setFont(&fonts::Font4);
         c.setTextDatum(textdatum_t::middle_center);
         c.setTextColor((uint16_t)0x0000);
         c.drawString(label, ui::W / 2, 224);
+        // the receiver's name: EMV tag 59 of the QR itself
+        const String& q = payqr::text();
+        for (size_t i = 0; i + 4 <= q.length();) {
+            const int n = q.substring(i + 2, i + 4).toInt();
+            if (q.substring(i, i + 2) == "59") {
+                c.setFont(&fonts::Font2);
+                c.drawString(q.substring(i + 4, i + 4 + n).c_str(), ui::W / 2, 198);
+                break;
+            }
+            i += 4 + n;
+        }
         c.setTextDatum(textdatum_t::top_left);
         if (!gSettings.get().lcdInvert) {  // "invert colours" is on: negate here so a bank app can read it
             for (int y = 0; y < ui::H; y++)
