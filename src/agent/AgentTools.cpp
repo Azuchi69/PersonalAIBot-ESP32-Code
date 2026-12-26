@@ -12,6 +12,7 @@
 #include "../ui/Emotion.h"
 #include "../util/JsonAlloc.h"
 #include "../util/PsramAlloc.h"
+#include "../util/PayQr.h"
 #include "../util/TimeFmt.h"
 #include "Personas.h"
 #include "SmartHome.h"
@@ -253,6 +254,7 @@ const char* const AgentTools::kLedColors[] = {"red",    "green",  "blue", "white
 
 const AgentTools::Entry AgentTools::kHandlers[] = {
     {"save_memory", &AgentTools::saveMemory},
+    {"show_payment_qr", &AgentTools::showPaymentQr},
     {"save_relation", &AgentTools::saveRelation},
     {"recall_memory", &AgentTools::recallMemory},
     {"forget_memory", &AgentTools::forgetMemory},
@@ -605,6 +607,13 @@ void AgentTools::addDeclarations(JsonArray tools, ToolBehavior b, bool googleSea
         {"expression", "STRING", "Math, e.g. '(1500*12)*7%', 'sqrt(2)', 'sin(30)' (degrees), '2^10'.", true, nullptr},
     };
     declare(d, b, "calculate", "Exact calculator. Use for ANY arithmetic, percentages, VAT, interest, splitting bills.", calc, 1);
+    static const Param pay[] = {
+        {"amount", "NUMBER", "Amount in Lao kip (LAK). 0 or omitted = the payer types it.", false, nullptr},
+    };
+    declare(d, b, "show_payment_qr",
+            "Show the owner's QR code for RECEIVING money on the screen (LAO QR). Use for 'show QR', 'QR 50,000 kip', "
+            "ขอคิวอาร์รับเงิน. The device cannot see whether the money arrived - never say it was paid.",
+            pay, 1);
     static const Param units[] = {
         {"value", "NUMBER", nullptr, true, nullptr},
         {"from", "STRING", "Unit, e.g. km, mile, kg, lb, ไร่, ตารางวา, บาททอง, C, F, L, gallon.", true, nullptr},
@@ -864,6 +873,15 @@ bool AgentTools::execute(const char* name, JsonObjectConst args, JsonObject resp
 // ============================================================
 // Memory
 // ============================================================
+
+bool AgentTools::showPaymentQr(JsonObjectConst a, JsonObject r, const char*& e) {
+    const double v = a["amount"] | 0.0;
+    if (v < 0 || v > 1000000000.0 || v != (double)(uint32_t)v) return (e = "amount must be a whole number of kip"), false;
+    if (!payqr::show((uint32_t)v)) return (e = "no payment QR saved yet (console: payqr <QR text>)"), false;
+    r["shown"] = true;
+    r["amount_lak"] = (uint32_t)v;
+    return true;
+}
 
 bool AgentTools::saveMemory(JsonObjectConst a, JsonObject r, const char*& e) {
     const char* content = a["content"] | "";

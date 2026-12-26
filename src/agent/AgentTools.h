@@ -230,6 +230,7 @@ private:
     static const Entry kHandlers[];
 
     bool saveMemory(JsonObjectConst a, JsonObject r, const char*& e);
+    bool showPaymentQr(JsonObjectConst a, JsonObject r, const char*& e);
     bool saveRelation(JsonObjectConst a, JsonObject r, const char*& e);
     bool recallMemory(JsonObjectConst a, JsonObject r, const char*& e);
     bool forgetMemory(JsonObjectConst a, JsonObject r, const char*& e);
