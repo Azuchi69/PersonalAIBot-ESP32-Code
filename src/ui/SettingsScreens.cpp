@@ -27,6 +27,7 @@
 #include "../util/PsramAlloc.h"
 #include "../util/AnticStats.h"
 #include "../util/UiLang.h"
+#include "../util/PayQr.h"
 
 namespace {
 
@@ -928,10 +929,59 @@ void openCatDisplay() {
     gUi.push(&gMenu);
 }
 
+// ---- payment QR: type the amount on a keypad (320x240) ----
+class PayQrPad : public Screen {
+public:
+    void onEnter() override {
+        _amount = 0;
+        _missing = !payqr::valid(payqr::saved());
+    }
+    void onTouch(const TouchEvent& e) override {
+        if (e.type != TouchEvent::Tap) return;
+        if (UiManager::hitBack(e.x, e.y)) {
+            gUi.pop();
+            return;
+        }
+        if (e.y >= kTop && e.x < 3 * kKeyW) {
+            const int k = (e.y - kTop) / kKeyH * 3 + e.x / kKeyW;  // 1..9, then 000, 0, <
+            if (k < 0 || k > 11) return;
+            uint64_t v = _amount;
+            if (k < 9) v = v * 10 + k + 1;
+            else if (k == 9) v *= 1000;
+            else if (k == 10) v *= 10;
+            else v /= 10;
+            if (v <= 1000000000ULL) _amount = (uint32_t)v;
+        } else if (e.y >= kTop && e.x >= 3 * kKeyW) {
+            if (payqr::show(_amount)) gUi.popToRoot();  // the face screen draws the QR
+            else _missing = true;
+        }
+    }
+    void draw(LGFX_Sprite& c) override {
+        c.fillScreen(ui::BG);
+        gUi.drawTitle(c, "QR", true);
+        char t[32];
+        if (_missing) snprintf(t, sizeof(t), "No QR saved");
+        else snprintf(t, sizeof(t), "%lu LAK", (unsigned long)_amount);
+        gUi.drawFitted(c, t, ui::W - 10, 62, ui::W - 20, gUi.thai26(), ui::TEXT, textdatum_t::middle_right);
+        static const char* const kKeys[12] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "000", "0", "<"};
+        for (int i = 0; i < 12; i++) {
+            gUi.drawButton(c, (i % 3) * kKeyW + 2, kTop + (i / 3) * kKeyH + 2, kKeyW - 4, kKeyH - 4, kKeys[i], ui::PANEL_HI);
+        }
+        gUi.drawButton(c, 3 * kKeyW + 2, kTop + 2, ui::W - 3 * kKeyW - 4, 4 * kKeyH - 4, "QR", ui::ACCENT, ui::BG);
+    }
+
+private:
+    static constexpr int kTop = 80, kKeyW = 76, kKeyH = 40;
+    uint32_t _amount = 0;  // 0 = the payer types it
+    bool _missing = false;
+};
+PayQrPad gPayQrPad;
+
 void openCatMedia() {
     gMenu.setup(uilang::tr(S::CatMedia), [](ListScreen& l) {
         l.setTitle(uilang::tr(S::CatMedia));
         const SettingsData s = gSettings.get();
+        l.addSubmenu("QR รับเงิน", "LAO QR", []() { gUi.push(&gPayQrPad); });
         l.addSubmenu(uilang::tr(S::RadioPlayerTitle),
                      gRadio.active() ? uilang::tr(S::RadioPlaying) : uilang::tr(S::RadioOpenPlayer),
                      []() { gUi.push(&gRadioUi); });
