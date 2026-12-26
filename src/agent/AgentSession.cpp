@@ -673,7 +673,7 @@ void AgentController::buildSetup(JsonObject setup) {
         vad["startOfSpeechSensitivity"] = "START_SENSITIVITY_HIGH";
         vad["endOfSpeechSensitivity"] = "END_SENSITIVITY_LOW";
         vad["prefixPaddingMs"] = 300;
-        vad["silenceDurationMs"] = 900;
+        vad["silenceDurationMs"] = 1500;
     }
 #endif
     JsonObject cwc = setup["contextWindowCompression"].to<JsonObject>();
