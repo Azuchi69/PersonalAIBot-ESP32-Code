@@ -25,37 +25,55 @@ inline bool valid(const String& p) {
     return p.length() > 20 && p.startsWith("000201") && crc16(p.substring(0, p.length() - 4)) == p.substring(p.length() - 4);
 }
 
-inline String saved() {
+inline bool& locked() { static bool l = false; return l; }  // the QR on screen carries the amount itself
+
+// amount 0 = the owner's plain QR; else the bank's own QR made for exactly that amount
+inline String saved(uint32_t amount = 0) {
     Preferences p;
     String s;
     if (p.begin("payqr", true)) {
-        s = p.getString("q", "");
+        const String key = amount ? "a" + String(amount) : String("q");
+        s = p.getString(key.c_str(), "");
         p.end();
     }
     return s;
 }
 
-inline bool save(const String& s) {
+// "<QR text>" = the plain QR, "add <amount> <QR text>" = a bank-made QR for that amount, "" = forget all
+inline bool save(const String& in) {
+    String s = in, key = "q";
+    if (s.startsWith("add ")) {
+        const int sp = s.indexOf(' ', 4);
+        const long amount = s.substring(4, sp).toInt();
+        if (sp < 0 || amount <= 0 || amount > 1000000000L) return false;
+        key = "a" + String(amount);
+        s = s.substring(sp + 1);
+    }
+    s.trim();
     Preferences p;
-    if ((s.length() && !valid(s)) || !p.begin("payqr", false)) return false;
-    p.putString("q", s);
+    if ((in.length() && !valid(s)) || !p.begin("payqr", false)) return false;
+    if (in.length()) p.putString(key.c_str(), s);
+    else p.clear();
     p.end();
     return true;
 }
 
-// amount 0 = the saved QR as it is (the payer types the amount)
-inline String build(const String& src, uint32_t amount) {
-    if (!amount) return src;
+inline bool active() { return until() && (int32_t)(until() - millis()) > 0; }
+inline void hide() { until() = 0; }
+
+// A OnePay shop QR (merchant id "mch...") takes the amount as EMV tag 54, written here.
+inline bool isShop(const String& q) { return q.indexOf("mch") > 0; }
+
+inline String withAmount(const String& src, uint32_t amount) {
     String out;
     bool added = false;
     for (size_t i = 0; i + 4 <= src.length();) {
         const String tag = src.substring(i, i + 2);
         const int n = src.substring(i + 2, i + 4).toInt();
         if (tag == "63") break;
-        String field = src.substring(i, i + 4 + n);
+        const String field = src.substring(i, i + 4 + n);
         i += 4 + n;
         if (tag == "54") continue;
-        if (tag == "01") field = "010212";  // one-time QR with an amount
         out += field;
         if (tag == "53") {
             const String v(amount);
@@ -70,15 +88,22 @@ inline String build(const String& src, uint32_t amount) {
     return out + crc16(out);
 }
 
-inline bool active() { return until() && (int32_t)(until() - millis()) > 0; }
-inline void hide() { until() = 0; }
-
+// Shop QR: any amount. A personal QR cannot take one: a bank-made QR saved for that amount is used,
+// else the plain QR is shown and the payer types the amount.
 inline bool show(uint32_t amount) {
-    const String src = saved();
-    if (!valid(src)) return false;
-    const String q = build(src, amount);
-    if (!q.length()) return false;
+    const String plain = saved();
+    String q = plain;
+    bool isLocked = false;
+    if (amount && valid(plain) && isShop(plain)) {
+        q = withAmount(plain, amount);
+        isLocked = true;
+    } else if (amount && valid(saved(amount))) {
+        q = saved(amount);
+        isLocked = true;
+    }
+    if (!valid(q)) return false;
     until() = 0;
+    locked() = isLocked;
     text() = q;
     amountLak() = amount;
     until() = millis() + 90000;  // closes by itself
