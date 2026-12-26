@@ -20,6 +20,9 @@
 #include "../util/UiLang.h"
 #include "../util/Utf8.h"
 #include "AaIcon.h"
+#if !defined(LCD_SQUARE_PANEL)
+#include "AvatarFrames.h"
+#endif
 #include "CardScreen.h"
 
 FaceScreen gFace;
@@ -1295,8 +1298,39 @@ void FaceScreen::draw(LGFX_Sprite& c) {
         _orb.draw(c);  // (paints its own nebula background - the user: not plain black)
     }
 #else
-    c.fillScreen(ui::BG);
-    _eyes.draw(c);
+    {
+        // the avatar: the JPEGs are decoded once into PSRAM; the eyes come back if that fails
+        static LGFX_Sprite frames[6];
+        static int8_t state = 0;  // 0 = not tried, 1 = ready, -1 = no memory
+        if (!state) {
+            state = 1;
+            for (int i = 0; i < 6 && state > 0; i++) {
+                frames[i].setPsram(true);
+                frames[i].setColorDepth(16);
+                if (!frames[i].createSprite(240, 240)) state = -1;
+                else frames[i].drawJpg(avatar::kJpg[i], avatar::kLen[i], 0, 0);
+            }
+        }
+        c.fillScreen(ui::BG);
+        if (state > 0) {
+            enum { Neutral, Talk, Blink, Happy, Angry, Cry };
+            Emotion e = Emotion::Neutral;
+            {
+                Guard g(_lock);
+                if (_exprTimer.active(_now)) e = _expr;
+            }
+            const bool open = _state == AVATAR_SPEAKING && _speechLevel > 0.08f && (_now / 130) % 2;
+            int f = open ? Talk : Neutral;
+            if (e == Emotion::Angry) f = Angry;
+            else if (e == Emotion::Sad || e == Emotion::Worried) f = Cry;
+            else if (e == Emotion::Happy || e == Emotion::Excited || e == Emotion::Love) f = open ? Talk : Happy;
+            if (_state == AVATAR_SLEEP || (f == Neutral && _now % 3600 < 150)) f = Blink;
+            // moved up while there is text, so the mouth stays clear of it
+            frames[f].pushSprite(&c, (ui::W - 240) / 2, _subtitleVisible ? -50 : 0);
+        } else {
+            _eyes.draw(c);
+        }
+    }
 #endif
 
     UiStatus status;
