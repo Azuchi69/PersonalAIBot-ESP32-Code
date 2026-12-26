@@ -114,8 +114,8 @@ public:
                    ? uilang::pick("กด BOOT = สลับ • กด 2 ครั้ง = หยุด", "BOOT = Swap • 2x = Stop",
                                   "按BOOT=切换 • 连按2次=停止", "BOOT=Đổi • Bấm 2 lần=Dừng",
                                   "BOOT=Tukar • Tekan 2x=Stop")
-                   : uilang::pick("แตะจอ = สลับ • พูด \"หยุดแปล\" หรือเรียกชื่อ = ออก",
-                                  "Tap = Swap • Say \"stop translating\" or name = Exit",
+                   : uilang::pick("แตะจอ = เริ่มพูด/หยุดแล้วแปล",
+                                  "Tap = Talk / Stop",
                                   "点击=切换 • 说\"停止翻译\"或叫名字=退出",
                                   "Chạm=Đổi • Nói \"dừng dịch\" hoặc gọi tên=Thoát",
                                   "Ketuk=Tukar • Bilang \"berhenti menerjemahkan\"=Keluar");
@@ -314,6 +314,8 @@ private:
     // nothing more goes up to it; the new session starts once the swaps stop (several quick presses = one restart)
     static constexpr uint32_t kLiveSwapSettleMs = 400;  // after the last swap press
     bool _liveDrop = false;
+    bool _liveTalk = false;     // push to translate: tap = start listening, tap again = stop
+    bool _liveSwapReq = false;  // the next CMD_TAP is the Swap button, not a tap on the face
     uint32_t _liveRestartAt = 0;            // when the new direction's session starts (0 = none waiting)
     uint32_t _liveDropped = 0;              // old-session messages dropped since the swap (the log)
     uint32_t _liveSwapLink = 0;             // GeminiLiveClient::connections() when the restart was asked

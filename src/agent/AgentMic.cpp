@@ -393,6 +393,17 @@ void AgentController::handleAudioInput() {
                     liveStop("ผู้ใช้เรียกชื่อผู้ช่วย");
                 }
             }
+            if (!_liveTalk) {  // push to translate: silence keeps the translation coming, the room is not heard
+                static int16_t* const mute = (int16_t*)psramMalloc(kChunk * sizeof(int16_t));
+                if (mute) memset(mute, 0, kChunk * sizeof(int16_t));
+                if (mute && liveUplink()) sendMic(mute, kChunk);
+                _liveVoiceAt = 0;
+                _liveStreamEnded = true;
+                _liveVoiced = 0;
+                _overVotes = _overPreN = 0;
+                recordChunk(chunk, kChunk, false, mute != nullptr);
+                continue;
+            }
             if (!interpSpeaking) {
                 _overVotes = 0;
                 _overPreN = 0;
@@ -692,7 +703,7 @@ void AgentController::handleAudioInput() {
     // T238: the translation waits while the user is talking (consecutive interpreting), at most
     // AGENT_INTERP_HOLD_MAX_MS (a noise taken for a voice must not keep it silent for ever)
     if (interp) {
-        const bool talking = _liveVoiceAt && sinceMs(millis(), _liveVoiceAt) < AGENT_INTERP_HOLD_MS;
+        const bool talking = _liveTalk || (_liveVoiceAt && sinceMs(millis(), _liveVoiceAt) < AGENT_INTERP_HOLD_MS);
         if (!talking) _liveWaitAt = now;  // (since when the user talks)
         _audio->setPlaybackHold(talking && sinceMs(now, _liveWaitAt) < AGENT_INTERP_HOLD_MAX_MS);
     }

@@ -384,8 +384,11 @@ void AgentController::doUiLiveCommand() {
                 _livePendingUi = true;
             }
             break;
+        case UiLiveCmd::Talk:
+            if (liveActive() && _liveMode == LiveMode::Translate) post(CMD_TAP);
+            break;
         case UiLiveCmd::Swap:
-            if (liveActive()) post(CMD_TAP);  // the interpreter swaps, the drill skips (a tap on the face)
+            if (liveActive()) post(_liveMode == LiveMode::Translate ? CMD_LIVE_SWAP : CMD_TAP);  // the interpreter swaps, the drill skips (a tap on the face)
             break;
         case UiLiveCmd::Stop:
             if (_livePending != LiveMode::Off && !liveActive()) {
@@ -399,6 +402,7 @@ void AgentController::doUiLiveCommand() {
                   c.op == UiLiveCmd::StartInterpreter ? "start interpreter"
                   : c.op == UiLiveCmd::StartMeeting   ? "start meeting notes"
                   : c.op == UiLiveCmd::Swap           ? "swap"
+                  : c.op == UiLiveCmd::Talk           ? "talk"
                                                       : "stop",
                   why ? " - " : "", why ? why : "");
     if (why) _face->setHint(why, 2500);
@@ -419,6 +423,7 @@ void AgentController::publishLiveState() {  // agent task, with the status (250 
               : m == LiveMode::Drill   ? UiLiveState::Drill
                                        : UiLiveState::None;
     st.pending = !liveActive() && _livePending != LiveMode::Off;
+    st.talking = _liveTalk;
     snprintf(st.from, sizeof(st.from), "%s", _liveFrom);
     snprintf(st.target, sizeof(st.target), "%s", _liveTarget);
     if (liveActive()) {
@@ -635,6 +640,8 @@ void AgentController::enterLiveMode() {
         // T213: Han characters in the captions come from the font of the language being translated
         scriptfont::setPreferred(
             scriptfont::cjkForLanguage(_liveTarget, scriptfont::cjkForLanguage(_liveFrom, scriptfont::preferred())));
+        _liveTalk = false;  // waits for the first tap
+        _liveSwapReq = false;
         Serial.printf("[Live] interpreter on: %s -> %s\n", _liveFrom, _liveTarget);
     }
     _gemini.restart();  // buildSetup() now builds the mode's setup
@@ -777,7 +784,13 @@ void AgentController::buildLiveSetup(JsonObject setup) {
             // T272: 4 Live Translate takes a system instruction at setup (names / terms kept, polite register)
             char si[512];
             livelang::translateInstruction(si, sizeof(si), _liveTarget, _cfg.gender);
-            setup["systemInstruction"]["parts"][0]["text"] = (const char*)si;  // (copied)
+            String prompt = si;
+            const livelang::Lang* src = livelang::find(_liveFrom);
+            if (src) {  // Thai was taken for Vietnamese: name the language being spoken
+                prompt += String(" The speaker is speaking ") + src->en +
+                          ". Interpret the audio as that language, not as the target language.";
+            }
+            setup["systemInstruction"]["parts"][0]["text"] = prompt;  // (copied)
         }
         JsonObject tc = gen["translationConfig"].to<JsonObject>();
         tc["targetLanguageCode"] = _liveTarget;

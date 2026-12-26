@@ -376,7 +376,21 @@ void AgentController::handleCommands() {
         switch (cmd) {
             case CMD_TAP:
                 if (liveActive()) {  // T212: the interpreter swaps its direction, a tap ends the meeting notes
-                    if (_liveMode == LiveMode::Translate) {
+                    if (_liveMode == LiveMode::Translate && !_liveSwapReq) {  // push to translate
+                        _liveTalk = !_liveTalk;
+                        if (_liveTalk) _audio->clearPlayback();
+                        else if (_liveTranslateFallback && liveUplink()) _gemini.sendAudioStreamEnd();
+                        _face->setSystemText(_liveTalk ? uilang::pick("กำลังฟัง... แตะอีกครั้งเพื่อแปล", "Listening... tap to translate",
+                                                                      "正在听... 点击翻译", "Đang nghe... chạm để dịch",
+                                                                      "Mendengar... ketuk untuk terjemah")
+                                                       : uilang::pick("หยุดฟังแล้ว แตะเพื่อพูด", "Stopped. Tap to talk",
+                                                                      "已停止，点击说话", "Đã dừng, chạm để nói",
+                                                                      "Berhenti, ketuk untuk bicara"),
+                                             0);
+                        Serial.printf("[Live] talk %s\n", _liveTalk ? "on" : "off");
+                    } else if (_liveMode == LiveMode::Translate) {
+                        _liveSwapReq = false;
+                        _liveTalk = false;
                         char t[sizeof(_liveTarget)];
                         memcpy(t, _liveTarget, sizeof(t));
                         memcpy(_liveTarget, _liveFrom, sizeof(t));
@@ -439,7 +453,10 @@ void AgentController::handleCommands() {
                 toggleMic();
                 break;
             case CMD_LIVE_SWAP:  // T212: console `live swap` = a tap in the interpreter
-                if (_liveMode == LiveMode::Translate) post(CMD_TAP);
+                if (_liveMode == LiveMode::Translate) {
+                    _liveSwapReq = true;
+                    post(CMD_TAP);
+                }
                 break;
             case CMD_LIVE_HEARD: {  // T214: console `live heard <text>` = a final transcript (the drill without a voice)
                 char text[sizeof(_liveTestText)];
