@@ -532,18 +532,6 @@ void AgentController::buildSystemPrompt(PsString& p) {
         p += devices.c_str();
         p += " • switch=on/off, dimmer=0-100, input/analog=read only.\n";
     }
-    if (gMusic.count()) {
-        char song[64] = "";
-        if (gRadio.active() && gRadio.isFile()) gRadio.info(song, sizeof(song), nullptr, 0);
-        p += "SD card MP3s: ";
-        p += String((unsigned)gMusic.count()).c_str();
-        p += " tracks (play_radio with music=query/next/prev/random/*)";
-        if (song[0]) {
-            p += " • Now playing track: ";
-            p += song;
-        }
-        p += "\n";
-    }
 
     const uint32_t now = nowEpoch();
     char buf[160];

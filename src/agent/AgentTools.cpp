@@ -474,12 +474,6 @@ void AgentTools::addDeclarations(JsonArray tools, ToolBehavior b, bool googleSea
     static const Param led[] = {{"color", "STRING", nullptr, true, kLedColors}};
     box(d, b, "control_led", "Set the RGB LED ('auto' = status colors).", led, 1);
     declare(d, b, "go_to_sleep", "Stop listening and sleep after this reply (user said goodbye / good night).");
-    static const Param radio[] = {
-        {"music", "STRING", "SD-card songs: song/artist words, 'next' (change song), 'prev', 'random' or '*'.", false,
-         nullptr},
-    };
-    declare(d, b, "play_radio", "Play MP3 songs from the SD card. Name the song, then stay quiet.", radio, 1);
-    declare(d, b, "stop_radio", "Stop the music (and close the player).");
     declare(d, b, "mute_microphone",
             "Mic OFF after this reply. Only the screen mic button turns it back on: tell the user.");
     // T212: Gemini 3.5 Live Translate / Transcribe Live - sessions of their own in place of yours, both in the toolbox
