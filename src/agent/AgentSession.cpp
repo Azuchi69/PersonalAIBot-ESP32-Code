@@ -376,6 +376,8 @@ void AgentController::buildSystemPrompt(PsString& p) {
              "การแนะนำ/นำเสนอ/รีวิวตัวเอง: เล่าให้ครบทุกหมวดตาม how_to_present ด้วยจังหวะการพูดที่สบายๆ สม่ำเสมอ เว้นวรรคหายใจระหว่างหมวด ห้ามเร่งสปีดการพูดในช่วงท้าย";
         if (aiLang == AiLanguage::Auto) {
             p += "\nการพูด: ตอบเป็นภาษาเดียวกับที่ผู้ใช้พูด (ปกติภาษาไทย รองรับ ไทย/English/中文/Tiếng Việt/Bahasa Indonesia) ถ้าฟังไม่ชัดให้ขอให้พูดอีกครั้ง ห้ามเดา · ";
+        } else if (aiLang == AiLanguage::Lao) {
+            p += "\nการพูด: ภาษาถูกล็อกเป็นภาษาลาว · ";
         } else {
             p += "\nการพูด: ภาษาถูกล็อกเป็นภาษาไทยในการตั้งค่า: ผู้ใช้พูดไทยเสมอ ฟังเสียงเป็นภาษาไทย และตอบเป็นภาษาไทยเท่านั้น "
                  "(ภาษาอื่นเฉพาะเมื่อผู้ใช้ขอให้แปลหรือสอนคำ) ถ้าฟังไม่ชัดหรือฟังเป็นภาษาอื่น ให้ขอให้พูดอีกครั้งเป็นภาษาไทย ห้ามเดา · ";
@@ -606,6 +608,14 @@ void AgentController::buildSetup(JsonObject setup) {
 
     PsString prompt;
     buildSystemPrompt(prompt);
+    if (_cfg.language == (uint8_t)AiLanguage::Lao) {  // the last word wins over the rules above
+        prompt += "\nLANGUAGE (STRICT, overrides every other language rule): the user speaks Lao. Listen in Lao and "
+                  "answer ONLY in Lao (ພາສາລາວ), written in Lao script, never in Thai.";
+    }
+    if (_cfg.gender == persona::kNoParticle) {
+        prompt += "\nPARTICLES (STRICT): never end a sentence with a polite particle - no ครับ, ค่ะ, คะ, จ้ะ, "
+                  "no ເດີ້, ໂດຍ, ເຈົ້າ. This overrides every rule above.";
+    }
     setup["systemInstruction"]["parts"][0]["text"] = prompt.c_str();
 
     _searchInSetup = searchAvailable();

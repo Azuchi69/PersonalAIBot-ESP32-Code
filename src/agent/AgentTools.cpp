@@ -31,7 +31,7 @@ const char* const kCategories[] = {"profile", "preference", "person", "event", "
 const char* const kRepeats[] = {"none", "daily", "weekdays", "weekly", nullptr};
 const char* const kTaskActions[] = {"done", "undone", "delete", "rename", nullptr};
 const char* const kOptionKinds[] = {"profiles", "voices", "personalities", "eye_colors", nullptr};
-const char* const kGenders[] = {"female", "male", "neutral", nullptr};
+const char* const kGenders[] = {"female", "male", "neutral", "none", nullptr};
 
 /**
  * about_me reads the abilities from the declarations themselves (no list kept by hand): while it runs,
@@ -598,11 +598,12 @@ void AgentTools::addDeclarations(JsonArray tools, ToolBehavior b, bool googleSea
     declare(d, b, "calculate", "Exact calculator. Use for ANY arithmetic, percentages, VAT, interest, splitting bills.", calc, 1);
     static const Param pay[] = {
         {"amount", "NUMBER", "Amount in Lao kip (LAK). 0 or omitted = the payer types it.", false, nullptr},
+        {"close", "BOOLEAN", "true = close / cancel the QR on the screen.", false, nullptr},
     };
     declare(d, b, "show_payment_qr",
             "Show the owner's QR code for RECEIVING money on the screen (LAO QR). Use for 'show QR', 'QR 50,000 kip', "
-            "ขอคิวอาร์รับเงิน. The device cannot see whether the money arrived - never say it was paid.",
-            pay, 1);
+            "ขอคิวอาร์รับเงิน. To cancel or hide it (ยกเลิก/ปิดคิวอาร์) you MUST call this with close=true. The device cannot see whether the money arrived - never say it was paid.",
+            pay, 2);
     static const Param units[] = {
         {"value", "NUMBER", nullptr, true, nullptr},
         {"from", "STRING", "Unit, e.g. km, mile, kg, lb, ไร่, ตารางวา, บาททอง, C, F, L, gallon.", true, nullptr},
@@ -850,6 +851,11 @@ bool AgentTools::execute(const char* name, JsonObjectConst args, JsonObject resp
 // ============================================================
 
 bool AgentTools::showPaymentQr(JsonObjectConst a, JsonObject r, const char*& e) {
+    if (a["close"] | false) {
+        payqr::hide();
+        r["closed"] = true;
+        return true;
+    }
     const double v = a["amount"] | 0.0;
     if (v < 0 || v > 1000000000.0 || v != (double)(uint32_t)v) return (e = "amount must be a whole number of kip"), false;
     if (!payqr::show((uint32_t)v)) return (e = "no payment QR saved yet (console: payqr <QR text>)"), false;

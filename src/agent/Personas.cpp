@@ -130,6 +130,7 @@ int findEyeColor(const char* s) {
 }
 
 Gender parseGender(const char* s) {
+    if (s && !strcmp(s, "none")) return kNoParticle;
     if (!s) return kNeutral;
     if (equalsIgnoreCase(s, "female") || equalsIgnoreCase(s, "f") || strstr(s, "หญิง") || strstr(s, "女") ||
         strstr(s, "nữ") || strstr(s, "Nữ") || strstr(s, "wanita") || strstr(s, "perempuan"))
@@ -144,6 +145,7 @@ const char* genderId(Gender g) {
     switch (g) {
         case kFemale: return "female";
         case kMale: return "male";
+        case kNoParticle: return "none";
         default: return "neutral";
     }
 }
@@ -152,12 +154,14 @@ const char* genderNameTh(Gender g) {
     switch (g) {
         case kFemale: return "หญิง (ค่ะ)";
         case kMale: return "ชาย (ครับ)";
+        case kNoParticle: return "ไม่พูดคำลงท้าย";
         default: return "กลาง";
     }
 }
 
 const char* genderName(Gender g, uilang::Lang l) {
     switch (g) {
+        case kNoParticle: return uilang::pick(l, "ไม่พูดคำลงท้าย", "No particles", "不加语气词", "Không từ đệm", "Tanpa partikel");
         case kFemale: return uilang::pick(l, "หญิง (ค่ะ)", "Female", "女声", "Nữ", "Wanita");
         case kMale: return uilang::pick(l, "ชาย (ครับ)", "Male", "男声", "Nam", "Pria");
         default: return uilang::pick(l, "กลาง", "Neutral", "中性", "Trung tính", "Netral");
@@ -286,6 +290,7 @@ const char* politeParticle(Gender g) {
     switch (g) {
         case kFemale: return "แทนตัวเองว่า \"ฉัน\" หรือชื่อตัวเอง และลงท้ายด้วย \"ค่ะ/คะ\"";
         case kMale: return "แทนตัวเองว่า \"ผม\" และลงท้ายด้วย \"ครับ\"";
+        case kNoParticle: return "แทนตัวเองด้วยชื่อตัวเอง พูดสุภาพโดยไม่มีคำลงท้าย (ห้ามพูด ครับ/ค่ะ/คะ)";
         default: return "แทนตัวเองด้วยชื่อตัวเอง และใช้คำลงท้ายสุภาพแบบเป็นกลาง";
     }
 }

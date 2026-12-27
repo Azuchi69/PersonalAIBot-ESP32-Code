@@ -17,7 +17,7 @@
 
 namespace persona {
 
-enum Gender : uint8_t { kFemale = 0, kMale = 1, kNeutral = 2, kGenderCount };
+enum Gender : uint8_t { kFemale = 0, kMale = 1, kNeutral = 2, kNoParticle = 3, kGenderCount };
 
 struct VoiceInfo {
     const char* name;     // API voice name, e.g. "Aoede"
