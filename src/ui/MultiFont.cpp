@@ -6,20 +6,19 @@
 #include "MultiFont.h"
 
 #include "../util/ScriptFont.h"
+#include "LaoFont.h"
 
 #if UI_LANG_FONTS
 #include "../display/fonts/CjkCn16.h"
-#include "../display/fonts/CjkKr16.h"
 
 namespace {
 // Chinese / Korean: subsets of LovyanGFX's /efont/ fonts (tools/gen_lang_fonts.py). Japanese: the library's own.
 const lgfx::U8g2font kCn(CjkCn16);
-const lgfx::U8g2font kKr(CjkKr16);
 
 const lgfx::IFont* cjkFont(scriptfont::Cjk c) {
     switch (c) {
         case scriptfont::Cn: return &kCn;
-        case scriptfont::Kr: return &kKr;
+        case scriptfont::Kr: return &kCn;  // Korean font removed
         default: return &fonts::lgfxJapanGothic_16;
     }
 }
@@ -27,6 +26,7 @@ const lgfx::IFont* cjkFont(scriptfont::Cjk c) {
 #endif
 
 const lgfx::IFont* MultiFont::pick(uint16_t cp, lgfx::FontMetrics* m) const {
+    if (cp >= 0x0E81 && cp <= 0x0EDF) return laofont::kFont.updateFontMetric(m, cp) ? &laofont::kFont : nullptr;
     const scriptfont::Script script = scriptfont::scriptOf(cp);
     if (script == scriptfont::Base || script == scriptfont::Ext) {
         if (_base->updateFontMetric(m, cp)) return _base;  // Ext: the degree and multiplication signs are here too

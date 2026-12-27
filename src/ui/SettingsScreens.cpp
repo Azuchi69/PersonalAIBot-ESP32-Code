@@ -953,7 +953,7 @@ public:
         gUi.drawTitle(c, "QR", true);
         char t[32];
         if (_missing) snprintf(t, sizeof(t), "No QR saved");
-        else snprintf(t, sizeof(t), "%lu LAK", (unsigned long)_amount);
+        else snprintf(t, sizeof(t), "%s LAK", payqr::commas(_amount).c_str());
         gUi.drawFitted(c, t, ui::W - 10, 62, ui::W - 20, gUi.thai26(), ui::TEXT, textdatum_t::middle_right);
         static const char* const kKeys[12] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "000", "0", "<"};
         for (int i = 0; i < 12; i++) {
@@ -1063,7 +1063,7 @@ void openLanguageScreen(int page) {
 
 class SmartwatchMenuScreen : public Screen {
 public:
-    static constexpr int kCatCount = 10;  // T238: + the language modes, + the payment QR (page 3)
+    static constexpr int kCatCount = 9;  // T238: + the language modes, + the payment QR (page 3)
     static constexpr int kPerPage = 4;
     static constexpr int kPages = (kCatCount + kPerPage - 1) / kPerPage;
     static constexpr int kCardW = 146, kCardH = 84;
@@ -1248,11 +1248,10 @@ private:
             case 2: openCatAi(); break;
             case 3: openCatAudio(); break;
             case 4: openCatDisplay(); break;
-            case 5: openCatMedia(); break;
+            case 5: gUi.push(&gPayQrPad); break;  // was radio / MP3
             case 6: openCatMemory(); break;
             case 7: openCatSystem(); break;
             case 8: openLanguageScreen(0); break;  // T238
-            case 9: gUi.push(&gPayQrPad); break;
             default: break;
         }
     }
@@ -1294,12 +1293,17 @@ private:
                                    ui::TEXT);
                 }
                 break;
-            case 5:  // Radio / MP3
-                c.fillCircle(cx - 5, cy + 5, 3, ui::TEXT);
-                c.fillCircle(cx + 4, cy + 3, 3, ui::TEXT);
-                c.fillRect(cx - 3, cy - 6, 2, 11, ui::TEXT);
-                c.fillRect(cx + 6, cy - 8, 2, 11, ui::TEXT);
-                c.drawWideLine(cx - 3, cy - 6, cx + 7, cy - 8, 2.5f, ui::TEXT);
+            case 5:  // payment QR: a coin over an open hand
+                c.fillSmoothCircle(cx, cy - 6, 8, ui::TEXT);
+                c.fillSmoothCircle(cx, cy - 6, 6, badgeCol);
+                c.setFont(&fonts::Font2);
+                c.setTextDatum(textdatum_t::middle_center);
+                c.setTextColor(ui::TEXT);
+                c.drawString("$", cx, cy - 6);
+                c.setTextDatum(textdatum_t::top_left);
+                c.fillSmoothRoundRect(cx - 14, cy + 4, 5, 11, 1, ui::TEXT);             // cuff
+                c.fillSmoothRoundRect(cx - 8, cy + 6, 16, 7, 3, ui::TEXT);              // palm
+                c.drawWideLine(cx + 5, cy + 10, cx + 13, cy + 4, 2.5f, ui::TEXT);       // fingers
                 break;
             case 6:  // Memory chip
                 c.drawRoundRect(cx - 8, cy - 8, 16, 16, 3, ui::TEXT);
@@ -1325,18 +1329,6 @@ private:
                 c.fillSmoothRoundRect(cx - 2, cy - 3, 15, 11, 3, 0xC63F);
                 c.fillTriangle(cx + 9, cy + 7, cx + 4, cy + 7, cx + 10, cy + 12, 0xC63F);
                 break;
-            case 9:  // payment QR: a coin over an open hand
-                c.fillSmoothCircle(cx, cy - 6, 8, ui::TEXT);
-                c.fillSmoothCircle(cx, cy - 6, 6, badgeCol);
-                c.setFont(&fonts::Font2);
-                c.setTextDatum(textdatum_t::middle_center);
-                c.setTextColor(ui::TEXT);
-                c.drawString("$", cx, cy - 6);
-                c.setTextDatum(textdatum_t::top_left);
-                c.fillSmoothRoundRect(cx - 14, cy + 4, 5, 11, 1, ui::TEXT);             // cuff
-                c.fillSmoothRoundRect(cx - 8, cy + 6, 16, 7, 3, ui::TEXT);              // palm
-                c.drawWideLine(cx + 5, cy + 10, cx + 13, cy + 4, 2.5f, ui::TEXT);       // fingers
-                break;
         }
     }
 
@@ -1344,28 +1336,26 @@ private:
     /** T230: one app of the grid - a big coloured disc with the icon, its name under it. */
     void drawTile(LGFX_Sprite& c, int idx, int x, int y) {
         static const uint16_t kTileColors[kCatCount] = {0x0548, 0x14BF, 0x699F, 0xE2E4, 0xD460,
-                                                        0x0576, 0xB133, 0x337D, 0x2B9F, 0x0548};
+                                                        0x0576, 0xB133, 0x337D, 0x2B9F};
         static const S kNames[kCatCount] = {S::CatWifiShort,   S::CatPersonaShort, S::CatAi,
                                             S::CatAudioShort,  S::CatDisplayShort, S::CatMediaShort,
-                                            S::CatMemory,      S::CatSystemShort,  S::CatLangShort,
-                                            S::CatLangShort};  // [9] has its own name
+                                            S::CatMemory,      S::CatSystemShort,  S::CatLangShort};
         const int cx = x + kTileW / 2, cy = y + 36;
         if (_pressed == idx) c.fillSmoothCircle(cx, cy, 33, 0x2945);
         c.fillSmoothCircle(cx, cy, 28, kTileColors[idx]);
         drawIcon(c, idx, cx, cy, kTileColors[idx]);
-        gUi.drawFitted(c, idx == 9 ? "QR รับเงิน" : uilang::tr(kNames[idx]), cx, y + 78, kTileW - 8, gUi.thai20(), ui::TEXT,
+        gUi.drawFitted(c, idx == 5 ? "QR รับเงิน" : uilang::tr(kNames[idx]), cx, y + 78, kTileW - 8, gUi.thai20(), ui::TEXT,
                        textdatum_t::middle_center);
     }
 #endif
 
     void drawCard(LGFX_Sprite& c, int idx, int x, int y, const SettingsData& s, const String& joined) {
         static const uint16_t kBadgeColors[kCatCount] = {
-            0x0548, 0x14BF, 0x699F, 0xE2E4, 0xD460, 0x0576, 0xB133, 0x337D, 0x2B9F, 0x0548
+            0x0548, 0x14BF, 0x699F, 0xE2E4, 0xD460, 0x0576, 0xB133, 0x337D, 0x2B9F
         };
         static const S kTitles[kCatCount] = {S::CatWifi,   S::CatPersonaShort, S::CatAi,
                                              S::CatAudio,  S::CatDisplay,      S::CatMedia,
-                                             S::CatMemory, S::CatSystemShort,  S::CatLang,
-                                             S::CatLang};  // [9] has its own title
+                                             S::CatMemory, S::CatSystemShort,  S::CatLang};
 
         const bool pressed = (_pressed == idx);
         const uint16_t badgeCol = kBadgeColors[idx];
@@ -1373,7 +1363,7 @@ private:
         c.drawRoundRect(x, y, kCardW, kCardH, 14, pressed ? badgeCol : 0x2945);
 
         drawIcon(c, idx, x + 26, y + 28, badgeCol);
-        gUi.drawFitted(c, idx == 9 ? "QR รับเงิน" : idx == 5 ? "MP3" : uilang::tr(kTitles[idx]), x + 50, y + 28, kCardW - 56, gUi.thai20(), ui::TEXT,
+        gUi.drawFitted(c, idx == 5 ? "QR รับเงิน" : uilang::tr(kTitles[idx]), x + 50, y + 28, kCardW - 56, gUi.thai20(), ui::TEXT,
                        textdatum_t::middle_left);
 
         String sub;
@@ -1408,8 +1398,8 @@ private:
                 subCol = ui::ACCENT;
                 break;
             case 5:
-                sub = gRadio.active() ? uilang::tr(S::CatMediaSubPlaying) : uilang::tr(S::CatMediaSubIdle);
-                if (gRadio.active()) subCol = ui::OK;
+                sub = "LAO QR";
+                subCol = ui::OK;
                 break;
             case 6:
                 sub = s.consolidate ? uilang::tr(S::CatMemAutoOn) : uilang::tr(S::CatMemAutoOff);
@@ -1427,10 +1417,6 @@ private:
             case 8:
                 sub = uilang::tr(S::CatLangSub);
                 subCol = ui::ACCENT;
-                break;
-            case 9:
-                sub = "LAO QR";
-                subCol = ui::OK;
                 break;
         }
         gUi.drawFitted(c, sub.c_str(), x + 10, y + 65, kCardW - 20, gUi.thai20(), subCol, textdatum_t::middle_left);

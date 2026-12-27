@@ -22,7 +22,7 @@
 #include "AaIcon.h"
 #include "../util/PayQr.h"
 #if !defined(LCD_SQUARE_PANEL)
-#include "AvatarFrames.h"
+#include "PixelFrames.h"
 #endif
 #include "CardScreen.h"
 
@@ -362,7 +362,7 @@ void FaceScreen::setExpression(Emotion e, uint32_t holdMs) {
 void FaceScreen::onTouch(const TouchEvent& e) {
     _lastActive = millis();
     if (payqr::active()) {  // a tap closes the payment QR and does nothing else
-        if (e.type == TouchEvent::Tap) payqr::hide();
+        if (e.type == TouchEvent::Tap && e.x >= 220 && e.y >= 186) payqr::hide();  // the Cancel button
         return;
     }
 #if defined(LCD_SQUARE_PANEL)
@@ -425,7 +425,7 @@ void FaceScreen::onTouch(const TouchEvent& e) {
         }
     } else if (e.type == TouchEvent::Up) {
         const int dx = e.x - e.startX, dy = e.y - e.startY;
-        if (abs(dx) > 60 && abs(dx) > abs(dy) * 3 / 2 && _openRadio) _openRadio();
+        (void)dx;  // swipe to the player: removed
     } else if (e.type == TouchEvent::LongPress && corner < 0 && gUi.host()) {
         gUi.host()->uiLongPress();
     }
@@ -1287,25 +1287,28 @@ void FaceScreen::draw(LGFX_Sprite& c) {
         ~ProfDraw() { faceProf(3, micros() - t0); }
     } profDraw{micros()};
     if (payqr::active()) {
-        c.fillScreen((uint16_t)0xFFFF);
-        c.qrcode(payqr::text().c_str(), (ui::W - 180) / 2, 4, 180, 6);
-        char label[32] = "SCAN TO PAY";
-        if (payqr::amountLak()) snprintf(label, sizeof(label), payqr::locked() ? "%lu LAK" : "TYPE %lu LAK", (unsigned long)payqr::amountLak());
-        c.setFont(&fonts::Font4);
-        c.setTextDatum(textdatum_t::middle_center);
-        c.setTextColor((uint16_t)0x0000);
-        c.drawString(label, ui::W / 2, 224);
-        // the receiver's name: EMV tag 59 of the QR itself
         const String& q = payqr::text();
-        for (size_t i = 0; i + 4 <= q.length();) {
-            const int n = q.substring(i + 2, i + 4).toInt();
-            if (q.substring(i, i + 2) == "59") {
-                c.setFont(&fonts::Font2);
-                c.drawString(q.substring(i + 4, i + 4 + n).c_str(), ui::W / 2, 198);
-                break;
-            }
-            i += 4 + n;
-        }
+        const uint16_t white = 0xFFFF, black = 0x0000, red = 0xC0C5;
+        c.fillScreen(red);
+        for (int k = 1; k < ui::W / 32; k += 2) c.fillRect(k * 32, 0, 32, 10, white);
+        c.fillRoundRect(3, 13, ui::W - 6, ui::H - 15, 10, white);
+        // QR version by length (byte mode, level L), whole pixels per module
+        const int len = q.length();
+        const int ver = len <= 154 ? 7 : len <= 192 ? 8 : len <= 230 ? 9 : 10;
+        const int mod = 17 + 4 * ver, size = mod * (212 / mod);
+        c.qrcode(q.c_str(), 9 + (212 - size) / 2, 20 + (212 - size) / 2, size, ver);
+        const int cx = 268, w = 88;
+        const textdatum_t mid = textdatum_t::middle_center;
+        gUi.drawFitted(c, "OnePay", cx, 30, w, gUi.thai20(), red, mid);
+        gUi.drawFitted(c, "LAO QR", cx, 50, w, gUi.thai20(), red, mid);
+        const String amount = payqr::amountLak() ? payqr::commas(payqr::amountLak()) : String("-");
+        gUi.drawFitted(c, payqr::locked() ? "ยอดชำระ" : "กรุณาพิมพ์ยอด", cx, 80, w, gUi.thai20(), black, mid);
+        gUi.drawFitted(c, amount.c_str(), cx, 105, w, gUi.thai26(), red, mid);
+        gUi.drawFitted(c, "LAK", cx, 128, w, gUi.thai20(), red, mid);
+        gUi.drawFitted(c, "Vintage", cx, 150, w, gUi.thai20(), black, mid);
+        gUi.drawFitted(c, "Boutique", cx, 168, w, gUi.thai20(), black, mid);
+        c.fillRoundRect(228, 196, 82, 34, 10, red);
+        gUi.drawFitted(c, "ยกเลิก", 269, 213, 76, gUi.thai20(), white, mid);
         c.setTextDatum(textdatum_t::top_left);
         if (!gSettings.get().lcdInvert) {  // "invert colours" is on: negate here so a bank app can read it
             for (int y = 0; y < ui::H; y++)
@@ -1331,57 +1334,35 @@ void FaceScreen::draw(LGFX_Sprite& c) {
     }
 #else
     {
-        // the avatar: the JPEGs are decoded once into PSRAM; the eyes come back if that fails
-        static LGFX_Sprite frames[6];
-        static int8_t state = 0;       // 0 = not tried, 1 = ready, -1 = no memory
-        static int8_t madeFor = -1;    // the colour mode the frames were made for
-        static int8_t light = 0;       // "invert colours" is off its default: the panel shows everything negated
-        static uint32_t checkedAt = 0;
-        if (madeFor < 0 || _now - checkedAt > 300) {
-            checkedAt = _now;
-            light = gSettings.get().lcdInvert ? 0 : 1;
+        // pixel avatar on an orange screen; "invert colours" is negated here so the colours stay true
+        const uint16_t neg = gSettings.get().lcdInvert ? 0 : 0xFFFF;
+        const uint16_t pal[4] = {(uint16_t)(0xFA60 ^ neg), (uint16_t)(0x3901 ^ neg), (uint16_t)(0xE695 ^ neg),
+                                 (uint16_t)(0xFA60 ^ neg)};
+        Emotion e = Emotion::Neutral;
+        {
+            Guard g(_lock);
+            if (_exprTimer.active(_now)) e = _expr;
         }
-        if (!state) {
-            state = 1;
-            for (int i = 0; i < 6 && state > 0; i++) {
-                frames[i].setPsram(true);
-                frames[i].setColorDepth(16);
-                if (!frames[i].createSprite(240, 240)) state = -1;
+        const bool open = _state == AVATAR_SPEAKING && _speechLevel > 0.08f && (_now / 130) % 2;
+        int f = open ? 1 : 0;
+        if (e == Emotion::Angry) f = 4;
+        else if (e == Emotion::Sad || e == Emotion::Worried) f = 5;
+        else if ((e == Emotion::Happy || e == Emotion::Excited || e == Emotion::Love) && !open) f = 3;
+        if (_state == AVATAR_SLEEP || (f == 0 && _now % 3600 < 150)) f = 2;
+        c.fillScreen(pal[0]);
+        const int x0 = (ui::W - 240) / 2, y0 = _subtitleVisible ? -44 : 10;
+        const uint8_t* px = pixface::kFrames[f];
+        for (int y = 0; y < 120; y++) {
+            int start = 0, col = px[y * 30] & 3;
+            for (int x = 1; x <= 120; x++) {
+                const int n = x < 120 ? (px[y * 30 + x / 4] >> ((x & 3) * 2)) & 3 : -1;
+                if (n == col) continue;
+                if (col) c.fillRect(x0 + start * 2, y0 + y * 2, (x - start) * 2, 2, pal[col]);
+                start = x;
+                col = n;
             }
         }
-        if (state > 0 && madeFor != light) {
-            madeFor = light;
-            for (int i = 0; i < 6; i++) {
-                frames[i].drawJpg(avatar::kJpg[i], avatar::kLen[i], 0, 0);
-                for (int y = 0; y < 240; y++) {
-                    for (int x = 0; x < 240; x++) {
-                        const int n = y * 240 + x;
-                        if (avatar::kBgMask[n >> 3] & (1 << (n & 7))) frames[i].drawPixel(x, y, ui::BG);
-                        // negated here, so the panel's negation gives the true colours back
-                        else if (light) frames[i].drawPixel(x, y, (uint16_t)~(uint16_t)frames[i].readPixel(x, y));
-                    }
-                }
-            }
-        }
-        c.fillScreen(ui::BG);
-        if (state > 0) {
-            enum { Neutral, Talk, Blink, Happy, Angry, Cry };
-            Emotion e = Emotion::Neutral;
-            {
-                Guard g(_lock);
-                if (_exprTimer.active(_now)) e = _expr;
-            }
-            const bool open = _state == AVATAR_SPEAKING && _speechLevel > 0.08f && (_now / 130) % 2;
-            int f = open ? Talk : Neutral;
-            if (e == Emotion::Angry) f = Angry;
-            else if (e == Emotion::Sad || e == Emotion::Worried) f = Cry;
-            else if (e == Emotion::Happy || e == Emotion::Excited || e == Emotion::Love) f = open ? Talk : Happy;
-            if (_state == AVATAR_SLEEP || (f == Neutral && _now % 3600 < 150)) f = Blink;
-            // moved up while there is text, so the mouth stays clear of it
-            frames[f].pushSprite(&c, (ui::W - 240) / 2, _subtitleVisible ? -50 : 0);
-        } else {
-            _eyes.draw(c);
-        }
+        c.fillRect(0, 0, ui::W, 30, ui::BG);  // the status icons keep their own background
     }
 #endif
 
@@ -1411,7 +1392,7 @@ void FaceScreen::draw(LGFX_Sprite& c) {
     drawStatus(c, status);
     {
 #endif
-    _radioBtnShown = _openRadio && !_subtitleVisible;
+    _radioBtnShown = false;  // player removed
     if (_radioBtnShown) drawRadioButton(c, kRadioBtnX, kRadioBtnY, status.radio[0] != '\0');
     _langBtnShown = _openLang && !_subtitleVisible;  // T238
     if (_langBtnShown) drawLangButton(c, kLangBtnX, kLangBtnY);
