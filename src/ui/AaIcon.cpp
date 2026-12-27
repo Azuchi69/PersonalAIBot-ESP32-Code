@@ -66,12 +66,10 @@ void Icon::draw(LGFX_Sprite& c, int cx, int cy, int32_t key, const std::function
         _buf = (uint16_t*)heap_caps_malloc((size_t)_w * _h * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (!_buf) return;
     }
-#if defined(LCD_SQUARE_PANEL)
     if (!_alpha) {
         _alpha = (uint8_t*)heap_caps_malloc((size_t)_w * _h, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (!_alpha) return;
     }
-#endif
     if (key != _key) {
         _key = key;
         for (int j = 0; j < _h; j++) {
@@ -79,13 +77,10 @@ void Icon::draw(LGFX_Sprite& c, int cx, int cy, int32_t key, const std::function
                 Painter p(i + 0.5f - _w / 2.0f, j + 0.5f - _h / 2.0f);
                 paint(p);
                 _buf[j * _w + i] = p.color();
-#if defined(LCD_SQUARE_PANEL)
                 _alpha[j * _w + i] = (uint8_t)lroundf(p.alpha() * 255.0f);
-#endif
             }
         }
     }
-#if defined(LCD_SQUARE_PANEL)
     // T230: over the sound-wave circle - out = under x (1 - alpha) + the premultiplied colour
     const int x0 = cx - _w / 2, y0 = cy - _h / 2;
     for (int j = 0; j < _h; j++) {
@@ -104,9 +99,6 @@ void Icon::draw(LGFX_Sprite& c, int cx, int cy, int32_t key, const std::function
             c.drawPixel(x0 + i, y0 + j, (uint16_t)(((r > 31 ? 31 : r) << 11) | ((g > 63 ? 63 : g) << 5) | (b > 31 ? 31 : b)));
         }
     }
-#else
-    c.pushImage(cx - _w / 2, cy - _h / 2, _w, _h, (const lgfx::rgb565_t*)_buf);
-#endif
 }
 
 }  // namespace aa

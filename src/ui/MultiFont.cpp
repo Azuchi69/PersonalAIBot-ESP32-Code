@@ -70,6 +70,11 @@ size_t MultiFont::drawChar(lgfx::LGFXBase* gfx, int32_t x, int32_t y, uint16_t c
                            lgfx::FontMetrics* metrics, int32_t& filled_x) const {
     lgfx::FontMetrics probe = *metrics;
     const lgfx::IFont* f = pick(c, &probe);
+    // a Lao tone mark over an upper vowel goes one step higher (UI task only draws)
+    static uint16_t last = 0;
+    if (c >= 0x0EC8 && c <= 0x0ECD && (last == 0x0EB1 || (last >= 0x0EB4 && last <= 0x0EB7) || last == 0x0EBB))
+        y -= (int32_t)(5 * style->size_y);
+    last = c;
     if (!f || f == _base) return _base->drawChar(gfx, x, y, c, style, metrics, filled_x);
     // Every LovyanGFX font puts its baseline at y + y_offset + baseline of its own metrics: move y so the other
     // font's baseline lands on the base font's.

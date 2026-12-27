@@ -66,7 +66,7 @@ constexpr int kSubtitleY = 174;
 constexpr int kSubLines = 2, kSubLineH = 30;
 constexpr int kFactsY = 166;   // T226: the fact box's top - under the eyes, where the subtitle (hidden meanwhile) was
 constexpr int kRadioBtnX = 297, kRadioBtnY = 216; // radio / MP3 player shortcut (bottom right; T271: the dash's place)
-constexpr int kLangBtnX = 256, kLangBtnY = 216;   // T238: the language modes (interpreter, lessons, meetings)
+constexpr int kLangBtnX = 297, kLangBtnY = 216;   // T238: the language modes (interpreter, lessons, meetings)
 constexpr int kMicX = 23, kMicY = 216;            // mic on / off (bottom left, T137: was top left)
 constexpr int kGearX = 302, kWifiX = 19, kBellX = 50, kBatteryX = 260;
 constexpr int kGearY = 15, kWifiY = 15, kBellY = 15, kBatteryY = 15;
@@ -435,7 +435,7 @@ void FaceScreen::onTouch(const TouchEvent& e) {
     const bool mic = e.startX <= kMicX + 24 && e.startY >= kMicY - 26 && _micShown;
     const bool bell = e.startX >= kBellX - 16 && e.startX <= kBellX + 22 && e.startY <= 36 && _bellShown;
     const bool radioBtn = e.startX >= kRadioBtnX - 22 && e.startY >= kRadioBtnY - 26 && _radioBtnShown;
-    const bool langBtn = e.startX >= kLangBtnX - 20 && e.startX < kRadioBtnX - 22 && e.startY >= kLangBtnY - 26 && _langBtnShown;
+    const bool langBtn = e.startX >= kLangBtnX - 24 && e.startY >= kLangBtnY - 26 && _langBtnShown;
     const bool radioBar = e.startY >= 204 && e.startX > kMicX + 24 &&
                           e.startX < (_langBtnShown ? kLangBtnX - 20 : kRadioBtnX - 22) && _radioShown;
     if (e.type == TouchEvent::Tap) {
@@ -1344,11 +1344,11 @@ void FaceScreen::draw(LGFX_Sprite& c) {
             if (_exprTimer.active(_now)) e = _expr;
         }
         const bool open = _state == AVATAR_SPEAKING && _speechLevel > 0.08f && (_now / 130) % 2;
+        const bool angry = e == Emotion::Angry, sad = e == Emotion::Sad || e == Emotion::Worried;
+        const bool happy = e == Emotion::Happy || e == Emotion::Excited || e == Emotion::Love;
         int f = open ? 1 : 0;
-        if (e == Emotion::Angry) f = 4;
-        else if (e == Emotion::Sad || e == Emotion::Worried) f = 5;
-        else if ((e == Emotion::Happy || e == Emotion::Excited || e == Emotion::Love) && !open) f = 3;
-        if (_state == AVATAR_SLEEP || (f == 0 && _now % 3600 < 150)) f = 2;
+        if (sad || (happy && !open)) f = 2;  // every mood is drawn on the same front-facing pose
+        if (_state == AVATAR_SLEEP || (f == 0 && !angry && _now % 3600 < 150)) f = 2;
         c.fillScreen(pal[0]);
         const int x0 = (ui::W - 240) / 2, y0 = _subtitleVisible ? -44 : 10;
         const uint8_t* px = pixface::kFrames[f];
@@ -1362,7 +1362,31 @@ void FaceScreen::draw(LGFX_Sprite& c) {
                 col = n;
             }
         }
-        c.fillRect(0, 0, ui::W, 30, ui::BG);  // the status icons keep their own background
+        // moods: a few strokes in the frame's 120x120 pixels
+        auto box = [&](int x, int y, int w, int h, uint16_t col) { c.fillRect(x0 + x * 2, y0 + y * 2, w * 2, h * 2, col); };
+        auto line = [&](int ax, int ay, int bx, int by, uint16_t col) {
+            c.drawWideLine(x0 + ax * 2, y0 + ay * 2, x0 + bx * 2, y0 + by * 2, 2.0f, col);
+        };
+        if (angry) {
+            line(45, 51, 54, 55, pal[1]);
+            line(76, 49, 67, 54, pal[1]);
+            if (!open) box(58, 71, 6, 1, pal[1]), box(57, 72, 1, 1, pal[1]), box(64, 72, 1, 1, pal[1]);
+            for (int dx = 0; dx <= 4; dx += 4) {
+                box(80 + dx, 29, 1, 3, pal[0]), box(80 + dx, 34, 1, 3, pal[0]);
+                box(77 + dx * 2, 32, 3, 1, pal[0]), box(77 + dx * 2, 34, 3, 1, pal[0]);
+            }
+        } else if (sad) {
+            const uint16_t tear = (uint16_t)(0x5D5F ^ neg);
+            box(49, 61, 2, 12, tear);
+            box(71, 59, 2, 12, tear);
+            box(58, 70, 7, 4, pal[1]);
+            box(59, 72, 5, 2, pal[0]);
+        } else if (happy) {
+            for (int i = 0; i < 3; i++) {
+                line(43 + i * 3, 66, 45 + i * 3, 63, pal[0]);
+                line(70 + i * 3, 65, 72 + i * 3, 62, pal[0]);
+            }
+        }
     }
 #endif
 
@@ -1414,7 +1438,8 @@ void FaceScreen::draw(LGFX_Sprite& c) {
     // T226: one at a time - while the fact box is up the subtitle steps aside, it comes back when the box has faded
     if (_subtitleVisible && _lineCount > 0 && !_facts.visible()) {
 #if !defined(LCD_SQUARE_PANEL)
-        c.fillRect(0, kSubtitleY - 4, ui::W, ui::H - kSubtitleY + 4, ui::BG);
+        c.fillRect(0, kSubtitleY - 4, ui::W, ui::H - kSubtitleY + 4,
+                   (uint16_t)(0xFA60 ^ (gSettings.get().lcdInvert ? 0 : 0xFFFF)));
 #endif
         c.setFont(subtitleFont());
         c.setTextDatum(textdatum_t::top_center);

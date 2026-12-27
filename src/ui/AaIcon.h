@@ -58,9 +58,7 @@ private:
     int _w, _h;
     int32_t _key = INT32_MIN;
     uint16_t* _buf = nullptr;
-#if defined(LCD_SQUARE_PANEL)
-    uint8_t* _alpha = nullptr;  // T230: the icon is blended over what is under it (the sound-wave circle)
-#endif
+    uint8_t* _alpha = nullptr;  // the icon is blended over what is under it (no square box)
 };
 
 }  // namespace aa
