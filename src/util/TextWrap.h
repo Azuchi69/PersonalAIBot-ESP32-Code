@@ -28,6 +28,9 @@ struct Line {
 
 inline bool canBreakBefore(uint32_t prev, uint32_t cp) {
     if (utf8::isThaiCombining(cp) || utf8::isThaiTrailing(cp)) return false;
+    // Lao: marks and trailing vowels stay with their consonant, leading vowels with the next one
+    if (cp == 0x0EB0 || (cp >= 0x0EB1 && cp <= 0x0EBD) || cp == 0x0EC6 || (cp >= 0x0EC8 && cp <= 0x0ECD)) return false;
+    if (prev >= 0x0EC0 && prev <= 0x0EC4) return false;
     if (utf8::isThaiLeadingVowel(prev)) return false;
     return true;
 }

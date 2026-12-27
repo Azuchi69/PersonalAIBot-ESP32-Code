@@ -35,11 +35,11 @@ const char* const kNativeNames[kN] = {"ไทย (th)", "English (en)", "中文 
 const char* const kNativeShort[kN] = {"ไทย", "English", "中文", "Tiếng Việt", "Indonesia"};
 
 // AI language table: indices 0=th, 1=en, 2=auto (legacy NVS compatible), 3=zh, 4=vi, 5=id
-const char* const kAiIds[(size_t)AiLang::Count] = {"th", "en", "auto", "zh", "vi", "id"};
-const char* const kAiBcp47[(size_t)AiLang::Count] = {"th-TH", "en-US", "", "zh-CN", "vi-VN", "id-ID"};
+const char* const kAiIds[(size_t)AiLang::Count] = {"th", "en", "auto", "zh", "vi", "id", "lo"};
+const char* const kAiBcp47[(size_t)AiLang::Count] = {"th-TH", "en-US", "", "zh-CN", "vi-VN", "id-ID", ""};
 const uint8_t kAiOrder[(size_t)AiLang::Count] = {
     (uint8_t)AiLang::Thai,       (uint8_t)AiLang::English,    (uint8_t)AiLang::Chinese,
-    (uint8_t)AiLang::Vietnamese, (uint8_t)AiLang::Indonesian, (uint8_t)AiLang::Auto,
+    (uint8_t)AiLang::Vietnamese, (uint8_t)AiLang::Indonesian, (uint8_t)AiLang::Lao,        (uint8_t)AiLang::Auto,
 };
 
 const char* const kAiLabels[(size_t)AiLang::Count][kN] = {
@@ -55,6 +55,8 @@ const char* const kAiLabels[(size_t)AiLang::Count][kN] = {
     {"Tiếng Việt เวียดนาม (ล็อก)", "Vietnamese (locked)", "越南语 (锁定)", "Tiếng Việt (khóa)", "Vietnam (kunci)"},
     // 5: Indonesian
     {"Bahasa Indonesia อินโดฯ (ล็อก)", "Indonesian (locked)", "印尼语 (锁定)", "Tiếng Indonesia (khóa)", "Bahasa Indonesia (kunci)"},
+    // 6: Lao
+    {"ລາວ (ล็อก)", "Lao ລາວ (locked)", "老挝语 (锁定)", "Tiếng Lào (khóa)", "Lao (kunci)"},
 };
 
 const char* const kWdayFull[kN][7] = {
@@ -643,7 +645,8 @@ const uint8_t* aiDisplayOrder(size_t& count) {
 
 int parseAiLang(const char* s) {
     if (!s || !*s) return -1;
-    if (s[0] >= '0' && s[0] <= '5' && s[1] == '\0') return s[0] - '0';
+    if (s[0] >= '0' && s[0] <= '6' && s[1] == '\0') return s[0] - '0';
+    if (eqNoCase(s, "lo") || eqNoCase(s, "lao") || strstr(s, "ລາວ")) return (int)AiLang::Lao;
     if (eqNoCase(s, "auto") || strstr(s, "อัตโนมัติ") || strstr(s, "自动") || strstr(s, "Tự động") ||
         strstr(s, "tự động") || strstr(s, "Otomatis") || strstr(s, "otomatis"))
         return (int)AiLang::Auto;

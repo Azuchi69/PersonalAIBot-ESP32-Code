@@ -22,7 +22,7 @@ enum class Lang : uint8_t { Th = 0, En = 1, Zh = 2, Vi = 3, Id = 4, Count = 5 };
  * AI Live language enum values (kept aligned with Settings::AiLanguage).
  * Preserves legacy NVS indices: 0=th, 1=en, 2=auto; adds 3=zh, 4=vi, 5=id.
  */
-enum class AiLang : uint8_t { Thai = 0, English = 1, Auto = 2, Chinese = 3, Vietnamese = 4, Indonesian = 5, Count = 6 };
+enum class AiLang : uint8_t { Thai = 0, English = 1, Auto = 2, Chinese = 3, Vietnamese = 4, Indonesian = 5, Lao = 6, Count = 7 };
 
 inline std::atomic<uint8_t>& currentStore() {
     static std::atomic<uint8_t> v{(uint8_t)Lang::Th};
