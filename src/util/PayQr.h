@@ -58,7 +58,12 @@ inline bool save(const String& in) {
     return true;
 }
 
-inline bool active() { return until() && (int32_t)(until() - millis()) > 0; }
+inline bool active() { return until() != 0; }  // until Cancel is tapped
+inline String commas(uint32_t v) {
+    String s(v);
+    for (int i = (int)s.length() - 3; i > 0; i -= 3) s = s.substring(0, i) + "," + s.substring(i);
+    return s;
+}
 inline void hide() { until() = 0; }
 
 // A OnePay shop QR (merchant id "mch...") takes the amount as EMV tag 54, written here.
@@ -106,7 +111,7 @@ inline bool show(uint32_t amount) {
     locked() = isLocked;
     text() = q;
     amountLak() = amount;
-    until() = millis() + 90000;  // closes by itself
+    until() = 1;
     return true;
 }
 
