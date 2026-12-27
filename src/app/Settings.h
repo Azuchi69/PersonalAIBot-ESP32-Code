@@ -31,7 +31,7 @@ inline bool isThinkingLiveModel(uint8_t m) {
     return m == (uint8_t)LiveModel::Live38Thinking || m == (uint8_t)LiveModel::Live4Thinking;
 }
 /** T116 + 5-language AI Live: preserves NVS values 0=th, 1=en, 2=auto; adds 3=zh, 4=vi, 5=id. */
-enum class AiLanguage : uint8_t { Thai = 0, English = 1, Auto = 2, Chinese = 3, Vietnamese = 4, Indonesian = 5, Count };
+enum class AiLanguage : uint8_t { Thai = 0, English = 1, Auto = 2, Chinese = 3, Vietnamese = 4, Indonesian = 5, Lao = 6, Count };
 
 struct SettingsData {
     char wifiSsid[33] = "";
