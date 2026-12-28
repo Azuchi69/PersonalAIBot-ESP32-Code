@@ -132,6 +132,37 @@ void openPersonalities() {
     gUi.push(&gPicker);
 }
 
+static const char* const kAddressNames[4] = {"ไม่เลือก", "เค้า / ตัวเอง", "เธอ / ฉัน", "พี่ / น้อง"};
+static const char* const kUserGenderNames[3] = {"ไม่ระบุ", "ชาย", "หญิง"};
+
+void openAddress() {
+    gPicker.setup("คำเรียก", [](ListScreen& l) {
+        const SettingsData s = gSettings.get();
+        for (uint8_t i = 0; i < 4; i++) {
+            ListScreen::Item& it = l.add(kAddressNames[i], "", [i]() {
+                gSettings.update([&](SettingsData& d) { d.address = i; });
+                gUi.pop();
+            });
+            it.checked = s.address == i;
+        }
+    });
+    gUi.push(&gPicker);
+}
+
+void openUserGender() {
+    gPicker.setup("เพศผู้ใช้งาน", [](ListScreen& l) {
+        const SettingsData s = gSettings.get();
+        for (uint8_t i = 0; i < 3; i++) {
+            ListScreen::Item& it = l.add(kUserGenderNames[i], "", [i]() {
+                gSettings.update([&](SettingsData& d) { d.userGender = i; });
+                gUi.pop();
+            });
+            it.checked = s.userGender == i;
+        }
+    });
+    gUi.push(&gPicker);
+}
+
 void openGender() {
     gPicker.setup(uilang::tr(S::GenderTitle), [](ListScreen& l) {
         const SettingsData s = gSettings.get();
@@ -770,6 +801,7 @@ void openCatPersona() {
                      voice ? String(voice->name) + " • " + persona::voiceStyle(*voice) : String(s.voice), openVoices);
         l.addSubmenu(uilang::tr(S::PersonalityTitle), persona::personalityName(s.personality), openPersonalities);
         l.addSubmenu(uilang::tr(S::GenderTitle), persona::genderName((persona::Gender)s.gender), openGender);
+        l.addSubmenu("คำเรียก", kAddressNames[s.address < 4 ? s.address : 0], openAddress);
     });
     gMenu.onTick = nullptr;
     gUi.push(&gMenu);
@@ -781,6 +813,7 @@ void openCatAi() {
         const SettingsData s = gSettings.get();
         l.addSubmenu(uilang::tr(S::UiLanguageTitle), uiLanguageLabel(s.uiLanguage), openUiLanguage);
         l.addSubmenu(uilang::tr(S::AiLanguageTitle), aiLanguageLabel(s.language), openLanguage);
+        l.addSubmenu("เพศผู้ใช้งาน", kUserGenderNames[s.userGender < 3 ? s.userGender : 0], openUserGender);
         l.addSubmenu(uilang::tr(S::AiModelTitle), liveModelLabel(s.model), openModels);
         if (isThinkingLiveModel(s.model)) {
             l.addSubmenu(uilang::tr(S::ThinkingTitle), thinkingLevelId(s.thinking), openThinking);
