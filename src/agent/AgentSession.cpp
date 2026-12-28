@@ -614,7 +614,43 @@ void AgentController::buildSetup(JsonObject setup) {
     }
     if (_cfg.gender == persona::kNoParticle) {
         prompt += "\nPARTICLES (STRICT): never end a sentence with a polite particle - no ครับ, ค่ะ, คะ, จ้ะ, "
-                  "no ເດີ້, ໂດຍ, ເຈົ້າ. This overrides every rule above.";
+                  "no ເດີ້. This overrides every rule above.";
+    }
+    {
+        const bool lao = _cfg.language == (uint8_t)AiLanguage::Lao;
+        const persona::VoiceInfo* pv = persona::findVoice(_cfg.voice);
+        const bool botFemale = _cfg.gender == persona::kFemale ||
+                               (_cfg.gender != persona::kMale && pv && pv->gender == persona::kFemale);
+        if (_cfg.address >= 1 && _cfg.address <= 3) {
+            // [pair][0 Thai, 1 Lao] = what you call yourself, what you call the user
+            static const char* const kSelf[3][2] = {{"เค้า", "ເຂົາ"}, {"ฉัน", "ຂ້ອຍ"}, {"พี่", "ອ້າຍ"}};
+            static const char* const kYou[3][2] = {{"ตัวเอง", "ເພິ່ນ"}, {"เธอ", "ເຈົ້າ"}, {"น้อง", "ນ້ອງ"}};
+            const int i = _cfg.address - 1;
+            const char* self = kSelf[i][lao ? 1 : 0];
+            if (i == 2 && lao && botFemale) self = "ເອື້ອຍ";
+            prompt += "\nFORMS OF ADDRESS (STRICT, overrides the pronoun rules above): call yourself \"";
+            prompt += self;
+            prompt += "\" and call the user \"";
+            prompt += kYou[i][lao ? 1 : 0];
+            prompt += "\". Now and then use your own name \"";
+            prompt += _cfg.agentName;
+            prompt += "\" instead of the self pronoun, to sound cute and less repetitive.";
+            if (i == 0 && lao) {
+                prompt += " These are for a two-person chat; for other people say ເຂົາເຈົ້າ or ເພິ່ນ.";
+            }
+        }
+        if (_cfg.userGender == 1) {
+            prompt += "\nUSER: the person talking is male; address and describe them accordingly.";
+        } else if (_cfg.userGender == 2) {
+            prompt += "\nUSER: the person talking is female; address and describe them accordingly.";
+        } else {
+            prompt += "\nUSER: gender not set; judge it from the voice, and use neutral words when unsure.";
+        }
+        if (lao) {
+            prompt += "\nLAO ACKNOWLEDGEMENT (STRICT): when the user greets you, calls you or asks you to do something, "
+                      "begin your reply with \"ໂດຍ\". Example: ສະບາຍດີ ນ້ຳຝົນ -> ໂດຍ ສະບາຍດີ ; "
+                      "ຊ່ວຍເບິ່ງສະພາບອາກາດໃຫ້ແດ່ -> ໂດຍ ສະພາບອາກາດຕອນນີ້...";
+        }
     }
     setup["systemInstruction"]["parts"][0]["text"] = prompt.c_str();
 

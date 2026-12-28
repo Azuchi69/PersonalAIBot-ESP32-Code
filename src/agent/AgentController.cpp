@@ -197,6 +197,7 @@ void AgentController::applySettings(bool initial) {
     const bool keyChanged = strcmp(n.apiKey, _cfg.apiKey) != 0;
     const bool sessionChanged = strcmp(n.voice, _cfg.voice) || n.personality != _cfg.personality ||
                                 n.gender != _cfg.gender || strcmp(n.agentName, _cfg.agentName) ||
+                                n.address != _cfg.address || n.userGender != _cfg.userGender ||
                                 strcmp(n.userName, _cfg.userName) || n.model != _cfg.model ||
                                 n.thinking != _cfg.thinking || n.language != _cfg.language ||
                                 n.uiLanguage != _cfg.uiLanguage || n.googleSearch != _cfg.googleSearch ||
