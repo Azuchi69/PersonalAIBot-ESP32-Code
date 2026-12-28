@@ -3459,8 +3459,9 @@ void setup() {
 
 // a Telegram message from the owner: turned into the same lines the console takes
 static void telegramStep() {
-    tgbot::start();
     tgbot::State& t = tgbot::st();
+    t.audio = &audio;
+    tgbot::start();
     t.quiet = audio.isPlaying() || gOta.busy() || gMusic.uploading();  // no TLS handshake over speech
     if (t.rebootNow) {
         t.rebootNow = false;
