@@ -28,6 +28,7 @@
 #include <memory>
 
 #include "util/PayQr.h"
+#include "util/TgBot.h"
 #include "agent/AgentController.h"
 #include "agent/Personas.h"
 #include "app/AppConfig.h"
@@ -2420,6 +2421,8 @@ static void handleConsoleLine(String line) {
             delay(20);
         } while ((int32_t)(until - millis()) > 0);
 #endif
+    } else if (cmd == "tg") {
+        Serial.println(tgbot::config(rest) ? "tg: saved" : "tg token <bot token> | tg chat <id> | tg off");
     } else if (cmd == "status") {
         printStatus();
     } else if (cmd == "touch") {  // T263: `touch [seconds]` - what the touch reads while you touch (the UI task prints)
@@ -3454,8 +3457,53 @@ void setup() {
     Serial.println("[Setup] Complete - type 'help' for console commands");
 }
 
+// a Telegram message from the owner: turned into the same lines the console takes
+static void telegramStep() {
+    tgbot::start();
+    tgbot::State& t = tgbot::st();
+    t.quiet = audio.isPlaying() || gOta.busy() || gMusic.uploading();  // no TLS handshake over speech
+    if (t.rebootNow) {
+        t.rebootNow = false;
+        handleConsoleLine("reboot");
+    }
+    if (!t.has) return;
+    String m(t.cmd);
+    m.trim();
+    const int sp = m.indexOf(' ');
+    String cmd = sp < 0 ? m : m.substring(0, sp);
+    String arg = sp < 0 ? String() : m.substring(sp + 1);
+    arg.trim();
+    cmd.toLowerCase();
+    String reply = "รับคำสั่งแล้ว";
+    if (cmd == "/status") {
+        reply = "ออนไลน์ " + String(millis() / 60000) + " นาที, Wi-Fi " + String(WiFi.RSSI()) + " dBm, RAM ว่าง " +
+                String(ESP.getFreeHeap() / 1024) + " KB";
+    } else if (cmd == "/volume" && arg.length()) {
+        const int v = constrain((int)arg.toInt(), 10, 100);
+        handleConsoleLine("set aivolume " + String(v));
+        reply = "เสียง " + String(v);
+    } else if (cmd == "/qr") {
+        const long a = arg.toInt();
+        const bool ok = a >= 0 && a <= 1000000000L && payqr::show((uint32_t)a);
+        reply = ok ? "แสดง QR " + (a ? payqr::commas(a) + " LAK" : String()) : String("แสดง QR ไม่ได้");
+    } else if (cmd == "/qroff") {
+        payqr::hide();
+        reply = "ปิด QR แล้ว";
+    } else if (cmd == "/ask" && arg.length()) {
+        reply = agent.ask(arg.c_str()) ? "ส่งให้ AI แล้ว" : "ส่งไม่ได้ ลองใหม่";
+    } else if (cmd == "/reboot") {
+        t.wantReboot = true;
+        reply = "กำลังรีบูต";
+    } else {
+        reply = "คำสั่ง: /status  /volume 70  /qr 50000  /qroff  /ask ข้อความ  /reboot";
+    }
+    strlcpy(t.reply, reply.c_str(), sizeof(t.reply));
+    t.has = false;
+}
+
 void loop() {
     pollConsole();
+    telegramStep();
     static uint32_t lastReport = 0;
     static size_t lastMin = SIZE_MAX;
     if (millis() - lastReport > 60000) {
