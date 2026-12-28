@@ -276,6 +276,8 @@ void Settings::load() {
     if (p.isKey("voice")) p.getString("voice", d.voice, sizeof(d.voice));
     if (p.isKey("prof")) p.getString("prof", d.profile, sizeof(d.profile));
     d.gender = p.getUChar("gender", d.gender);
+    d.address = p.getUChar("addr", d.address);
+    d.userGender = p.getUChar("usex", d.userGender);
     d.personality = p.getUChar("pers", d.personality);
     d.eyeColor = p.getUChar("eye", d.eyeColor);
     d.model = p.getUChar("model", d.model);
@@ -343,6 +345,8 @@ void Settings::load() {
     if (!persona::findVoice(d.voice)) copyStr(d.voice, sizeof(d.voice), "Aoede");
     if (d.gender >= persona::kGenderCount) d.gender = persona::kNeutral;
     if (d.personality >= persona::kPersonalityCount) d.personality = 0;
+    if (d.address > 3) d.address = 0;
+    if (d.userGender > 2) d.userGender = 0;
     if (d.eyeColor >= persona::kEyeColorCount) d.eyeColor = 0;
     if (d.model >= (uint8_t)LiveModel::Count) d.model = (uint8_t)LiveModel::Live4;
     if (d.thinking > 2) d.thinking = 0;
@@ -440,6 +444,8 @@ void Settings::save(const SettingsData& d) {
     p.putString("voice", d.voice);
     p.putString("prof", d.profile);
     p.putUChar("gender", d.gender);
+    p.putUChar("addr", d.address);
+    p.putUChar("usex", d.userGender);
     p.putUChar("pers", d.personality);
     p.putUChar("eye", d.eyeColor);
     p.putUChar("model", d.model);

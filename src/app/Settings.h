@@ -43,6 +43,8 @@ struct SettingsData {
     char profile[16] = "khaimuk";  // preset the fields came from ("custom" after edits)
     uint8_t gender = 0;            // persona::Gender
     uint8_t personality = 0;       // index in persona::kPersonalities
+    uint8_t address = 0;           // how the two call each other: 0 none, 1 เค้า/ตัวเอง, 2 เธอ/ฉัน, 3 พี่/น้อง
+    uint8_t userGender = 0;        // the person talking: 0 unspecified, 1 male, 2 female
     uint8_t eyeColor = 0;          // index in persona::kEyeColors
     uint8_t model = (uint8_t)LiveModel::Live4;  // LiveModel (T272: Gemini 4 Live is the main model - was 3.8 Live)
     uint8_t thinking = 0;          // extended-thinking level: 0 low, 1 medium, 2 high
