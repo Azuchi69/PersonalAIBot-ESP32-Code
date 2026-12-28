@@ -7,6 +7,9 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <opus.h>
+
+#include "../audio/AudioManager.h"
 
 #include "../system/PsramTask.h"
 
@@ -44,6 +47,7 @@ struct State {
     char chat[24] = "";
     char cmd[256] = "";    // task -> loop
     char reply[256] = "";  // loop -> task
+    AudioManager* audio = nullptr;  // voice messages play here
     volatile bool has = false, quiet = false, wantReboot = false, rebootNow = false;
 };
 inline State& st() {
@@ -83,6 +87,90 @@ inline void send(const String& chat, const char* text) {
     get("sendMessage?chat_id=" + chat + "&text=" + encode(text), unused);
 }
 
+// An Ogg/Opus voice message, decoded to the speaker's 24 kHz mono.
+inline bool playOgg(const uint8_t* d, size_t n) {
+    AudioManager* a = st().audio;
+    int err = 0;
+    OpusDecoder* dec = opus_decoder_create(24000, 1, &err);
+    constexpr int kMaxSamples = 2880;  // 120 ms, the longest Opus packet
+    constexpr size_t kMaxPacket = 8192;
+    int16_t* pcm = (int16_t*)heap_caps_malloc(kMaxSamples * 2, MALLOC_CAP_SPIRAM);
+    uint8_t* pkt = (uint8_t*)heap_caps_malloc(kMaxPacket, MALLOC_CAP_SPIRAM);
+    bool played = false;
+    if (dec && pcm && pkt) {
+        size_t len = 0;
+        for (size_t page = 0; page + 27 <= n && !memcmp(d + page, "OggS", 4);) {
+            const int segs = d[page + 26];
+            size_t at = page + 27 + segs;
+            if (at > n) break;
+            for (int i = 0; i < segs; i++) {
+                const int l = d[page + 27 + i];
+                if (at + l > n) break;
+                if (len + l <= kMaxPacket) memcpy(pkt + len, d + at, l), len += l;
+                at += l;
+                if (l == 255) continue;  // the packet goes on
+                if (len && !(len >= 8 && !memcmp(pkt, "Opus", 4))) {
+                    const int got = opus_decode(dec, pkt, len, pcm, kMaxSamples, 0);
+                    if (got > 0) {
+                        for (int w = 0; w < 500 && a->playbackFree() < (size_t)got * 2; w++) vTaskDelay(pdMS_TO_TICKS(10));
+                        a->writeVoice((const uint8_t*)pcm, got * 2);
+                        played = true;
+                    }
+                }
+                len = 0;
+            }
+            page = at;
+        }
+        a->flushPlayback();
+    }
+    if (dec) opus_decoder_destroy(dec);
+    heap_caps_free(pcm);
+    heap_caps_free(pkt);
+    return played;
+}
+
+inline const char* playVoice(const char* fileId, int seconds) {
+    constexpr size_t kMax = 200 * 1024;
+    if (!st().audio) return "ลำโพงยังไม่พร้อม";
+    if (seconds > 30) return "ยาวเกินไป ส่งไม่เกิน 30 วินาที";
+    String body;
+    if (get("getFile?file_id=" + String(fileId), body) != 200) return "โหลดเสียงไม่ได้";
+    JsonDocument doc;
+    if (deserializeJson(doc, body)) return "โหลดเสียงไม่ได้";
+    const char* path = doc["result"]["file_path"] | "";
+    if (!path[0]) return "โหลดเสียงไม่ได้";
+
+    uint8_t* buf = (uint8_t*)heap_caps_malloc(kMax, MALLOC_CAP_SPIRAM);
+    if (!buf) return "หน่วยความจำไม่พอ";
+    size_t n = 0;
+    {
+        WiFiClientSecure tls;
+        tls.setCACert(kRootCa);
+        HTTPClient http;
+        http.setConnectTimeout(8000);
+        http.setTimeout(8000);
+        if (http.begin(tls, String("https://api.telegram.org/file/bot") + st().token + "/" + path) && http.GET() == 200) {
+            const int size = http.getSize();
+            WiFiClient* in = http.getStreamPtr();
+            const uint32_t t0 = millis();
+            while (size > 0 && size <= (int)kMax && n < (size_t)size && millis() - t0 < 20000) {
+                const int r = in->read(buf + n, size - n);
+                if (r > 0) n += r;
+                else vTaskDelay(pdMS_TO_TICKS(10));
+            }
+            if (n != (size_t)size) n = 0;
+        }
+        http.end();
+    }  // the TLS memory is freed before playing
+    const char* result = "โหลดเสียงไม่ได้";
+    if (n) {
+        for (int w = 0; w < 300 && st().audio->isPlaying(); w++) vTaskDelay(pdMS_TO_TICKS(100));  // let it finish
+        result = playOgg(buf, n) ? "เล่นที่โต๊ะแล้ว" : "เล่นเสียงไม่ได้";
+    }
+    heap_caps_free(buf);
+    return result;
+}
+
 inline void task(void*) {
     long long offset = -1;  // -1 = first call: skip what was sent while the board was off
     bool synced = false;
@@ -115,13 +203,18 @@ inline void task(void*) {
         }
         const char* text = u["message"]["text"] | "";
         const long long id = u["message"]["chat"]["id"] | 0LL;
-        if (!id || !text[0]) continue;
+        const char* voice = u["message"]["voice"]["file_id"] | "";
+        if (!id || (!text[0] && !voice[0])) continue;
         const String from(id);
         if (!s.chat[0]) {  // not paired yet: only tell the sender the id
             send(from, ("chat id: " + from + "\nพิมพ์ในช่องคำสั่งของบอท: tg chat " + from).c_str());
             continue;
         }
         if (from != s.chat || String(u["message"]["chat"]["type"] | "") != "private") continue;
+        if (voice[0]) {  // intercom: the owner's own voice on the desk speaker
+            send(from, playVoice(voice, u["message"]["voice"]["duration"] | 0));
+            continue;
+        }
         strlcpy(s.cmd, text, sizeof(s.cmd));
         s.has = true;
         for (int i = 0; i < 100 && s.has; i++) vTaskDelay(pdMS_TO_TICKS(100));
@@ -164,7 +257,7 @@ inline void start() {
     if (started) return;
     started = true;
     load();
-    startPsramTask(task, "tgbot", 12 * 1024, nullptr, 1, nullptr, 0);
+    startPsramTask(task, "tgbot", 40 * 1024, nullptr, 1, nullptr, 0);
 }
 
 }  // namespace tgbot
