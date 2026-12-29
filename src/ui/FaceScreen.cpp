@@ -28,6 +28,8 @@
 #endif
 #include "CardScreen.h"
 
+static bool sMapBtnShown = false;  // the map button is on screen
+
 FaceScreen gFace;
 
 namespace {
@@ -62,7 +64,6 @@ constexpr int kMicX = 24, kMicY = 218;
 constexpr int kGearX = 218, kWifiX = 22, kBellX = 218, kBatteryX = 22;
 constexpr int kGearY = 21, kWifiY = 23, kBellY = 219, kBatteryY = 211;
 constexpr uint32_t kCornersMs = 5000;
-bool sMapBtnShown = false;
 #else
 constexpr int kLeft = 0, kRight = 320;
 constexpr int kSubtitleY = 174;
