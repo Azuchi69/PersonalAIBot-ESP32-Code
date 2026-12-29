@@ -11,6 +11,7 @@
 
 #include "../audio/AudioManager.h"
 #include "MapView.h"
+#include "../phone/PhoneLink.h"
 
 #include "../system/PsramTask.h"
 
@@ -345,10 +346,12 @@ rqXRfboQnoZsG4q5WTP468SQvvG5
 )PEM";
 
 // Fetch a 320x240 map with a pin and hand it to the screen.
-inline const char* showMap(double lat, double lon) {
-    constexpr size_t kMax = 400 * 1024;
+inline const char* showMap(double lat, double lon, bool live = false) {
+    constexpr size_t kMax = 900 * 1024;
+    const int w = live ? mapview::kLiveW : 320, h = live ? mapview::kLiveH : 240;
     mapview::State& m = mapview::st();
     if (!st().mapKey[0]) return "ยังไม่ได้ใส่ key แผนที่ (tg map <key>)";
+    if (!live) m.live = false;
     if (m.ready) return "กำลังแสดงแผนที่ก่อนหน้า";
     uint8_t* buf = (uint8_t*)heap_caps_malloc(kMax, MALLOC_CAP_SPIRAM);
     if (!buf) return "หน่วยความจำไม่พอ";
@@ -362,9 +365,11 @@ inline const char* showMap(double lat, double lon) {
         http.setConnectTimeout(8000);
         http.setTimeout(10000);
         http.useHTTP10(true);  // no chunked encoding: the body ends when the server closes
-        if (http.begin(tls, "https://maps.geoapify.com/v1/staticmap?style=osm-bright&width=320&height=240&format=png"
-                            "&zoom=15&center=lonlat:" + at + "&marker=lonlat:" + at +
-                                ";color:%23ff0000;size:42&apiKey=" + st().mapKey)) {
+        if (http.begin(tls, "https://maps.geoapify.com/v1/staticmap?style=osm-bright&format=png"
+                            "&width=" + String(w) + "&height=" + String(h) + "&zoom=" + String(mapview::kZoom) +
+                                "&center=lonlat:" + at +
+                                (live ? String() : "&marker=lonlat:" + at + ";color:%23ff0000;size:42") +  // live: the board draws the dot
+                                "&apiKey=" + st().mapKey)) {
             code = http.GET();
             if (code == 200) {
                 const int size = http.getSize();  // -1 when the server does not say
@@ -386,11 +391,33 @@ inline const char* showMap(double lat, double lon) {
         Serial.printf("[Map] failed (%d)\n", code);
         return code == 401 ? "key แผนที่ไม่ถูกต้อง" : "โหลดแผนที่ไม่ได้";
     }
+    if (live && !m.live) {  // closed while downloading
+        heap_caps_free(buf);
+        return "ปิดแผนที่แล้ว";
+    }
+    m.w = w, m.h = h, m.lat = lat, m.lon = lon;
     m.png = buf;
     m.len = n;
     m.ready = true;
     m.open = true;
     return "แสดงแผนที่ที่โต๊ะแล้ว";
+}
+
+// live map: a new picture only when the car nears the edge of the one on screen
+inline void liveStep() {
+    mapview::State& m = mapview::st();
+    static uint32_t tried = 0;
+    if (!m.live || m.ready || millis() - tried < 10000) return;
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 48 * 1024) return;
+    const phone::Gps g = gPhone.gps();
+    if (!g.fresh(millis())) return;
+    double x, y, cx, cy;
+    mapview::toPixel(g.lat, g.lon, x, y);
+    mapview::toPixel(m.lat, m.lon, cx, cy);
+    if (tried && fabs(x - cx) < 110 && fabs(y - cy) < 80) return;
+    tried = millis();
+    const char* r = showMap(g.lat, g.lon, true);
+    Serial.printf("[Map] live: %s\n", r);
 }
 
 inline void task(void*) {
@@ -401,6 +428,7 @@ inline void task(void*) {
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(5000));
         State& s = st();
+        if (!s.quiet && WiFi.status() == WL_CONNECTED) liveStep();  // needs no bot token, only the map key
         if (!s.token[0] || s.quiet || WiFi.status() != WL_CONNECTED) continue;
         if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 48 * 1024) continue;  // a TLS handshake needs room
         String body;
