@@ -8,6 +8,7 @@
 #include <math.h>
 
 #include "../phone/PhoneLink.h"
+#include "../util/MapView.h"
 #include "../util/TextWrap.h"
 #include "../util/UiLang.h"
 
@@ -105,6 +106,10 @@ void NavScreen::onTouch(const TouchEvent& e) {
     if (e.type == TouchEvent::Down) _pressedBack = back;
     if (e.type == TouchEvent::Up) _pressedBack = false;
     if (e.type == TouchEvent::Tap && back) gUi.pop();
+    else if (e.type == TouchEvent::Tap && _gps.fresh(_now)) {  // tap the screen: the live map (on the face)
+        mapview::startLive();
+        gUi.popToRoot();
+    }
 }
 
 void NavScreen::tick(uint32_t now, float) {

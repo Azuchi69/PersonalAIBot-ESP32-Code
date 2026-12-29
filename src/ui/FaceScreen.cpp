@@ -21,6 +21,7 @@
 #include "../util/Utf8.h"
 #include "AaIcon.h"
 #include "../util/MapView.h"
+#include "../phone/PhoneLink.h"
 #include "../util/PayQr.h"
 #if !defined(LCD_SQUARE_PANEL)
 #include "PixelFrames.h"
@@ -61,6 +62,7 @@ constexpr int kMicX = 24, kMicY = 218;
 constexpr int kGearX = 218, kWifiX = 22, kBellX = 218, kBatteryX = 22;
 constexpr int kGearY = 21, kWifiY = 23, kBellY = 219, kBatteryY = 211;
 constexpr uint32_t kCornersMs = 5000;
+bool sMapBtnShown = false;
 #else
 constexpr int kLeft = 0, kRight = 320;
 constexpr int kSubtitleY = 174;
@@ -450,6 +452,8 @@ void FaceScreen::onTouch(const TouchEvent& e) {
             if (_openAlerts) _openAlerts();
         } else if (langBtn) {  // T238
             if (_openLang) _openLang();
+        } else if (sMapBtnShown && abs(e.startX - (kRadioBtnX - 46)) <= 22 && e.startY >= kRadioBtnY - 26) {
+            mapview::startLive();
         } else if (radioBtn || radioBar) {
             if (_openRadio) _openRadio();
         } else if (mic) {
@@ -1294,26 +1298,66 @@ void FaceScreen::draw(LGFX_Sprite& c) {
     if (mapview::active() && !payqr::active()) {
         static LGFX_Sprite map;  // decoded once per picture
         static bool have = false;
+        static double cx = 0, cy = 0;  // the picture's centre, world pixels
+        static float px = 0, py = 0;   // the dot, relative to that centre (smoothed)
+        static uint32_t awakeAt = 0;
         mapview::State& m = mapview::st();
         if (m.ready) {
+            if (have && (map.width() != m.w || map.height() != m.h)) map.deleteSprite(), have = false;
             if (!have) {
                 map.setPsram(true);
                 map.setColorDepth(16);
-                have = map.createSprite(320, 240) != nullptr;
+                have = map.createSprite(m.w, m.h) != nullptr;
             }
             if (have) {
                 map.drawPng(m.png, m.len, 0, 0);
                 if (!gSettings.get().lcdInvert) {
-                    for (int y = 0; y < 240; y++)
-                        for (int x = 0; x < 320; x++) map.drawPixel(x, y, (uint16_t)~(uint16_t)map.readPixel(x, y));
+                    uint16_t* p = (uint16_t*)map.getBuffer();
+                    for (int i = 0; i < m.w * m.h; i++) p[i] = ~p[i];
                 }
+                double nx, ny;
+                mapview::toPixel(m.lat, m.lon, nx, ny);
+                px += (float)(cx - nx), py += (float)(cy - ny);  // the dot stays on the same street
+                cx = nx, cy = ny;
             }
             heap_caps_free(m.png);
             m.png = nullptr;
             m.ready = false;
         }
-        if (have) {
-            map.pushSprite(&c, 0, 0);
+        const phone::Gps g = gPhone.gps();
+        const bool fix = m.live && g.fresh(millis());
+        if (m.live && gUi.host() && millis() - awakeAt > 10000) awakeAt = millis(), gUi.host()->uiActivity();
+        if (have || m.live) {
+            c.fillScreen(ui::BG);
+            if (have) {
+                if (fix) {
+                    double x, y;
+                    mapview::toPixel(g.lat, g.lon, x, y);
+                    const float tx = (float)(x - cx), ty = (float)(y - cy);
+                    if (fabsf(tx - px) > 200 || fabsf(ty - py) > 200) px = tx, py = ty;  // a jump: no glide
+                    px += (tx - px) * 0.15f, py += (ty - py) * 0.15f;
+                } else if (!m.live) {
+                    px = py = 0;
+                }
+                const int dx = m.live ? (int)lroundf(px) : 0, dy = m.live ? (int)lroundf(py) : 0;
+                map.pushSprite(&c, ui::W / 2 - map.width() / 2 - dx, ui::H / 2 - map.height() / 2 - dy);
+            }
+            if (m.live) {
+                const int mx = ui::W / 2, my = ui::H / 2;
+                if (have) {
+                    c.fillCircle(mx, my, 9, (uint16_t)0xFFFF);
+                    c.fillCircle(mx, my, 6, (uint16_t)0x035F);
+                    if (fix && g.heading >= 0) {
+                        const float r = g.heading * (float)M_PI / 180.0f;
+                        c.drawWideLine(mx, my, mx + (int)(18 * sinf(r)), my - (int)(18 * cosf(r)), 2.5f, (uint16_t)0x035F);
+                    }
+                }
+                char info[32];
+                if (fix) snprintf(info, sizeof(info), "%.0f km/h", g.speedKmh);
+                else snprintf(info, sizeof(info), "รอ GPS...");
+                c.fillRoundRect(4, ui::H - 34, 120, 30, 8, (uint16_t)0x0000);
+                gUi.drawFitted(c, info, 64, ui::H - 19, 112, gUi.thai20(), (uint16_t)0xFFFF, textdatum_t::middle_center);
+            }
             c.fillRoundRect(ui::W - 38, 4, 34, 30, 8, (uint16_t)0xC0C5);
             c.drawWideLine(ui::W - 28, 12, ui::W - 14, 26, 2.0f, (uint16_t)0xFFFF);
             c.drawWideLine(ui::W - 14, 12, ui::W - 28, 26, 2.0f, (uint16_t)0xFFFF);
@@ -1453,6 +1497,14 @@ void FaceScreen::draw(LGFX_Sprite& c) {
 #endif
     _radioBtnShown = false;  // player removed
     if (_radioBtnShown) drawRadioButton(c, kRadioBtnX, kRadioBtnY, status.radio[0] != '\0');
+    sMapBtnShown = !_subtitleVisible;
+    if (sMapBtnShown) {  // the map button: a pin
+        const int x = kRadioBtnX - 46, y = kRadioBtnY;  // left of the language button
+        c.fillCircle(x, y, 17, (uint16_t)0x1A8A);
+        c.fillTriangle(x - 7, y - 1, x + 7, y - 1, x, y + 12, (uint16_t)0xFFFF);
+        c.fillCircle(x, y - 4, 8, (uint16_t)0xFFFF);
+        c.fillCircle(x, y - 4, 3, (uint16_t)0x1A8A);
+    }
     _langBtnShown = _openLang && !_subtitleVisible;  // T238
     if (_langBtnShown) drawLangButton(c, kLangBtnX, kLangBtnY);
 
