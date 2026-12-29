@@ -27,6 +27,7 @@
 
 #include <memory>
 
+#include "util/MapView.h"
 #include "util/PayQr.h"
 #include "util/TgBot.h"
 #include "agent/AgentController.h"
@@ -1246,7 +1247,7 @@ static void uiTask(void*) {
         static uint32_t lastFrame = 0, frameMs = 0, lastClockSig = 0;
         static bool wasClockFace = false;
         // the payment QR wakes the screen at full brightness, also while the assistant sleeps
-        const bool qr = payqr::active();
+        const bool qr = payqr::active() || mapview::active();  // the map wakes the screen too
         static bool wasQr = false;
         if (qr != wasQr) {
             wasQr = qr;
@@ -2422,7 +2423,7 @@ static void handleConsoleLine(String line) {
         } while ((int32_t)(until - millis()) > 0);
 #endif
     } else if (cmd == "tg") {
-        Serial.println(tgbot::config(rest) ? "tg: saved" : "tg token <bot token> | tg chat <id> | tg off");
+        Serial.println(tgbot::config(rest) ? "tg: saved" : "tg token <bot token> | tg chat <id> | tg map <key> | tg off");
     } else if (cmd == "status") {
         printStatus();
     } else if (cmd == "touch") {  // T263: `touch [seconds]` - what the touch reads while you touch (the UI task prints)
@@ -3490,13 +3491,16 @@ static void telegramStep() {
     } else if (cmd == "/qroff") {
         payqr::hide();
         reply = "ปิด QR แล้ว";
+    } else if (cmd == "/mapoff") {
+        mapview::hide();
+        reply = "ปิดแผนที่แล้ว";
     } else if (cmd == "/ask" && arg.length()) {
         reply = agent.ask(arg.c_str()) ? "ส่งให้ AI แล้ว" : "ส่งไม่ได้ ลองใหม่";
     } else if (cmd == "/reboot") {
         t.wantReboot = true;
         reply = "กำลังรีบูต";
     } else {
-        reply = "คำสั่ง: /status  /volume 70  /qr 50000  /qroff  /ask ข้อความ  /reboot";
+        reply = "คำสั่ง: /status  /volume 70  /qr 50000  /qroff  /mapoff  (ส่งตำแหน่ง = แผนที่)  /ask ข้อความ  /reboot";
     }
     strlcpy(t.reply, reply.c_str(), sizeof(t.reply));
     t.has = false;
