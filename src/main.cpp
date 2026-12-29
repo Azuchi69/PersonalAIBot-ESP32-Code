@@ -1193,6 +1193,11 @@ static void uiTask(void*) {
         }
 
 
+        // the live map is drawn by the face: leave any menu when it opens (voice, Telegram, console)
+        static bool mapWasLive = false;
+        if (mapview::st().live && !mapWasLive) gUi.popToRoot();
+        mapWasLive = mapview::st().live;
+
         // navigation from the phone (wiki 18): its screen over the face
         // (taken only over the face: from a menu it opens once the user is back, if still navigating)
         if (!agent.powerSave() && (gUi.atRoot() || gUi.top() == &gCard || gUi.top() == &gRadioUi) &&
@@ -2422,6 +2427,9 @@ static void handleConsoleLine(String line) {
             delay(20);
         } while ((int32_t)(until - millis()) > 0);
 #endif
+    } else if (cmd == "livemap") {
+        mapview::startLive();
+        tgbot::start();
     } else if (cmd == "tg") {
         Serial.println(tgbot::config(rest) ? "tg: saved" : "tg token <bot token> | tg chat <id> | tg map <key> | tg off");
     } else if (cmd == "status") {
@@ -3494,6 +3502,9 @@ static void telegramStep() {
     } else if (cmd == "/mapoff") {
         mapview::hide();
         reply = "ปิดแผนที่แล้ว";
+    } else if (cmd == "/livemap") {
+        mapview::startLive();
+        reply = "เปิดแผนที่ตามรถแล้ว";
     } else if (cmd == "/ask" && arg.length()) {
         reply = agent.ask(arg.c_str()) ? "ส่งให้ AI แล้ว" : "ส่งไม่ได้ ลองใหม่";
     } else if (cmd == "/reboot") {
