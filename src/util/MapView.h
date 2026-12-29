@@ -27,7 +27,7 @@ inline State& st() {
     return s;
 }
 inline bool active() { return st().open; }
-inline void hide() { st().open = st().live = false; }
-inline void startLive() { st().live = st().open = true; }
+inline void hide() { st().open = false; st().live = false; }
+inline void startLive() { st().live = true; st().open = true; }
 
 }  // namespace mapview
