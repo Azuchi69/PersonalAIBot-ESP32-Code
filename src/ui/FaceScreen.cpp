@@ -20,6 +20,7 @@
 #include "../util/UiLang.h"
 #include "../util/Utf8.h"
 #include "AaIcon.h"
+#include "../util/MapView.h"
 #include "../util/PayQr.h"
 #if !defined(LCD_SQUARE_PANEL)
 #include "PixelFrames.h"
@@ -361,6 +362,10 @@ void FaceScreen::setExpression(Emotion e, uint32_t holdMs) {
 
 void FaceScreen::onTouch(const TouchEvent& e) {
     _lastActive = millis();
+    if (mapview::active() && !payqr::active()) {
+        if (e.type == TouchEvent::Tap && e.x >= ui::W - 56 && e.y <= 52) mapview::hide();  // the X button
+        return;
+    }
     if (payqr::active()) {  // a tap closes the payment QR and does nothing else
         if (e.type == TouchEvent::Tap && e.x >= 220 && e.y >= 186) payqr::hide();  // the Cancel button
         return;
@@ -1286,6 +1291,36 @@ void FaceScreen::draw(LGFX_Sprite& c) {
         uint32_t t0;
         ~ProfDraw() { faceProf(3, micros() - t0); }
     } profDraw{micros()};
+    if (mapview::active() && !payqr::active()) {
+        static LGFX_Sprite map;  // decoded once per picture
+        static bool have = false;
+        mapview::State& m = mapview::st();
+        if (m.ready) {
+            if (!have) {
+                map.setPsram(true);
+                map.setColorDepth(16);
+                have = map.createSprite(320, 240) != nullptr;
+            }
+            if (have) {
+                map.drawPng(m.png, m.len, 0, 0);
+                if (!gSettings.get().lcdInvert) {
+                    for (int y = 0; y < 240; y++)
+                        for (int x = 0; x < 320; x++) map.drawPixel(x, y, (uint16_t)~(uint16_t)map.readPixel(x, y));
+                }
+            }
+            heap_caps_free(m.png);
+            m.png = nullptr;
+            m.ready = false;
+        }
+        if (have) {
+            map.pushSprite(&c, 0, 0);
+            c.fillRoundRect(ui::W - 38, 4, 34, 30, 8, (uint16_t)0xC0C5);
+            c.drawWideLine(ui::W - 28, 12, ui::W - 14, 26, 2.0f, (uint16_t)0xFFFF);
+            c.drawWideLine(ui::W - 14, 12, ui::W - 28, 26, 2.0f, (uint16_t)0xFFFF);
+            return;
+        }
+        mapview::hide();
+    }
     if (payqr::active()) {
         const String& q = payqr::text();
         const uint16_t white = 0xFFFF, black = 0x0000, red = 0xC0C5;
