@@ -13,6 +13,7 @@
 #include "../util/JsonAlloc.h"
 #include "../util/PsramAlloc.h"
 #include "../util/PayQr.h"
+#include "../util/MapView.h"
 #include "../util/TimeFmt.h"
 #include "Personas.h"
 #include "SmartHome.h"
@@ -283,6 +284,7 @@ const AgentTools::Entry AgentTools::kHandlers[] = {
     {"play_radio", &AgentTools::playRadio},
     {"device", &AgentTools::device},
     {"navigate", &AgentTools::navigate},
+    {"live_map", &AgentTools::liveMap},
     {"live_translate", &AgentTools::liveTranslate},
     {"meeting_notes", &AgentTools::meetingNotes},
     {"language_lesson", &AgentTools::languageLesson},
@@ -533,6 +535,11 @@ void AgentTools::addDeclarations(JsonArray tools, ToolBehavior b, bool googleSea
         declare(d, b, "navigate",
                 "Google Maps on the user's phone: go / stop, next turn + arrival (status), current place (where).",
                 navp, 2);
+        static const char* const kMapActions[] = {"open", "close", nullptr};
+        static const Param mapp[] = {{"action", "STRING", nullptr, true, kMapActions}};
+        declare(d, b, "live_map",
+                "Open / close the real-time map on this device's screen that follows the car (เปิดแผนที่ / ปิดแผนที่).",
+                mapp, 1);
     }
     if (smarthome::configured()) {  // T254/T270: Smart Life (Tuya) devices - switches, lights, IR AC/remotes, plugs
         static const char* const kShActions[] = {"list", "set", "read", "status", nullptr};
@@ -1241,6 +1248,15 @@ bool AgentTools::navigate(JsonObjectConst a, JsonObject r, const char*& e) {
     const char* to = a["to"] | "";
     if (!strcmp(action, "go") && !*to) return (e = "to (the destination) is required"), false;
     if (const char* why = _device.navigateAction(action, to, r)) return (e = why), false;
+    return true;
+}
+
+bool AgentTools::liveMap(JsonObjectConst a, JsonObject r, const char*& e) {
+    const char* action = a["action"] | "open";
+    if (!strcmp(action, "close")) mapview::hide();
+    else if (!strcmp(action, "open")) mapview::startLive();
+    else return (e = "action must be open or close"), false;
+    r["status"] = action;
     return true;
 }
 

@@ -258,6 +258,7 @@ private:
     bool stopRadio(JsonObjectConst a, JsonObject r, const char*& e);
     bool device(JsonObjectConst a, JsonObject r, const char*& e);
     bool navigate(JsonObjectConst a, JsonObject r, const char*& e);
+    bool liveMap(JsonObjectConst a, JsonObject r, const char*& e);
     bool liveTranslate(JsonObjectConst a, JsonObject r, const char*& e);  // T212
     bool meetingNotes(JsonObjectConst a, JsonObject r, const char*& e);   // T212
     bool languageLesson(JsonObjectConst a, JsonObject r, const char*& e); // T214
