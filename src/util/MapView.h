@@ -22,7 +22,6 @@ inline void toPixel(double lat, double lon, double& x, double& y) {
     x = (lon + 180.0) / 360.0 * world;
     y = (0.5 - log((1 + s) / (1 - s)) / (4 * M_PI)) * world;
 }
-};
 inline State& st() {
     static State s;
     return s;
